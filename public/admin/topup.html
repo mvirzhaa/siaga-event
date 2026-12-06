@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verifikasi Top Up — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Verifikasi Top Up</h1><p>Periksa bukti pembayaran lalu setujui agar token masuk ke saldo client.</p></div>
+    <div class="cat-filter" id="st"><button class="active" data-s="pending">Menunggu</button><button data-s="paid">Berhasil</button><button data-s="rejected">Ditolak</button><button data-s="">Semua</button></div></div>
+  <div class="card" style="padding:0"><div class="table-wrap"><table class="table">
+    <thead><tr><th>#</th><th>Client</th><th>Paket / Token</th><th>Nominal</th><th>Metode</th><th>Bukti</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, fmt, toast, modal } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Verifikasi Top Up' });
+  let status = 'pending';
+  $$('#st button').forEach((b) => b.onclick = () => { status = b.dataset.s; $$('#st button').forEach((x) => x.classList.toggle('active', x === b)); load(); });
+  const ST = { pending: 'amber', paid: 'green', rejected: 'red' };
+  async function load() {
+    const rows = await api('/admin/topups?status=' + status);
+    $('#rows').innerHTML = rows.map((t) => `<tr><td>${t.id}<br><small class="muted">${fmt.dt(t.created_at)}</small></td>
+      <td><b>${esc(t.user_name)}</b><br><small class="muted">${esc(t.organization || t.email)}</small></td>
+      <td>${esc(t.package_name || 'Custom')}<br><b>${fmt.num(t.tokens)} token</b></td><td>${fmt.rp(t.price)}</td><td>${esc(t.method)}</td>
+      <td>${t.proof_path ? `<a href="${esc(t.proof_path)}" target="_blank" class="btn xs ghost">Lihat</a>` : '<small class="muted">-</small>'}${t.note ? `<br><small>${esc(t.note)}</small>` : ''}</td>
+      <td><span class="badge ${ST[t.status]}">${t.status}</span>${t.admin_note ? `<br><small class="muted">${esc(t.admin_note)}</small>` : ''}</td>
+      <td style="white-space:nowrap">${t.status === 'pending' ? `<button class="btn xs green" data-a="approve:${t.id}">Setujui</button> <button class="btn xs red" data-a="reject:${t.id}">Tolak</button>` : ''}</td></tr>`).join('')
+      || '<tr><td colspan="8" class="empty">Tidak ada data</td></tr>';
+    $$('[data-a]').forEach((b) => b.onclick = () => {
+      const [act, id] = b.dataset.a.split(':');
+      modal({ title: act === 'approve' ? 'Setujui top up #' + id : 'Tolak top up #' + id, body: '<div class="field"><label>Catatan</label><input id="n"></div>',
+        foot: [{ label: 'Batal', cls: 'ghost' }, { label: act === 'approve' ? 'Setujui' : 'Tolak', cls: act === 'approve' ? 'green' : 'red', onClick: async ({ el }) => {
+          await api(`/admin/topups/${id}/${act}`, { body: { note: $('#n', el).value } }); toast('Diproses', 'ok'); load();
+        } }] });
+    });
+  }
+  load();
+})();
+</script>
+</body>
+</html>

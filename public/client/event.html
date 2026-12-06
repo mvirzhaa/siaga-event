@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kelola Event — SiagaEvent</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/vendor/geoman/leaflet-geoman.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div style="background:rgba(2,8,14,.9);border-bottom:1px solid var(--line);padding:12px 20px" class="row between">
+    <div>
+      <div class="row" style="gap:8px"><h2 style="margin:0" id="evName">...</h2><span id="evPhase"></span><span id="evSize" class="badge dark"></span></div>
+      <small class="muted" id="evMeta"></small>
+    </div>
+    <div class="row">
+      <a class="btn ghost sm" href="/client/">← Event Saya</a>
+    </div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-tab="peta" class="active">🗺️ Peta Operasi</button>
+    <button data-tab="replay">⏯️ Putar Ulang Rute</button>
+    <button data-tab="personel">👮 Personel</button>
+    <button data-tab="tugas">🎯 Tugas Khusus</button>
+    <button data-tab="laporan">🚨 Laporan & Darurat <span class="badge red hidden" id="nAlert">0</span></button>
+    <button data-tab="presensi">🗓️ Presensi & Scan QR</button>
+    <button data-tab="chat">💬 Chat & Panggilan <span class="badge blue hidden" id="nChat">0</span></button>
+    <button data-tab="penugasan">🧭 Riwayat Perintah</button>
+    <button data-tab="detail">📄 Detail & Dokumen</button>
+  </div>
+  <div id="panicBar"></div>
+
+  <!-- ============ PETA ============ -->
+  <section data-pane="peta" class="map-page">
+    <aside class="map-side">
+      <div class="sec">
+        <h4>Alat Peta</h4>
+        <div class="tool-grid">
+          <button class="tool" data-tool="pin"><span class="ic">📍</span>Pin / Pos</button>
+          <button class="tool" data-tool="zone"><span class="ic">⬠</span>Zona (Polygon)</button>
+          <button class="tool" data-tool="route"><span class="ic">〰️</span>Rute</button>
+          <button class="tool" data-tool="cctv"><span class="ic">📹</span>CCTV</button>
+        </div>
+        <button class="btn red block" style="margin-top:10px" id="dispatchBtn">🧭 Perintahkan Personel ke Titik</button>
+      </div>
+      <div class="sec">
+        <h4>Lapisan</h4>
+        <div class="row" style="gap:12px;font-size:.84rem" id="layerToggles"></div>
+      </div>
+      <div class="sec">
+        <h4>Pin / Pos <span class="badge" id="cPin">0</span></h4>
+        <div class="feat-list" id="listPin"></div>
+      </div>
+      <div class="sec">
+        <h4>Zona <span class="badge" id="cZone">0</span></h4>
+        <div class="feat-list" id="listZone"></div>
+      </div>
+      <div class="sec">
+        <h4>Rute <span class="badge" id="cRoute">0</span></h4>
+        <div class="feat-list" id="listRoute"></div>
+      </div>
+      <div class="sec">
+        <h4>CCTV <span class="badge" id="cCctv">0</span></h4>
+        <div class="feat-list" id="listCctv"></div>
+      </div>
+      <div class="sec">
+        <h4>Personel di Lapangan <span class="badge" id="cTeam">0</span></h4>
+        <div class="feat-list" id="listTeam"></div>
+      </div>
+    </aside>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-hint hidden" id="mapHint"><span id="mapHintText"></span><button class="btn xs ghost" id="mapHintCancel">Batal</button></div>
+    </div>
+  </section>
+
+  <!-- ============ PUTAR ULANG RUTE ============ -->
+  <section data-pane="replay" class="hidden map-page">
+    <aside class="map-side" id="rpSide">
+      <div class="sec">
+        <h4>Rentang Waktu</h4>
+        <div class="field" style="margin-bottom:8px"><label>Dari</label><input type="datetime-local" id="rpFrom"></div>
+        <div class="field" style="margin-bottom:8px"><label>Sampai</label><input type="datetime-local" id="rpTo"></div>
+        <div class="row" style="gap:6px">
+          <button class="btn sm amber" id="rpLoad" style="flex:1">⟳ Muat Data</button>
+          <button class="btn sm ghost" id="rpCsv" title="Unduh CSV">⬇ CSV</button>
+        </div>
+        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+          <button class="btn xs ghost" data-quick="60">1 jam</button>
+          <button class="btn xs ghost" data-quick="180">3 jam</button>
+          <button class="btn xs ghost" data-quick="event">Selama event</button>
+        </div>
+        <small class="muted" id="rpInfo"></small>
+      </div>
+      <div class="sec">
+        <h4>Personel <span class="row" style="gap:4px"><button class="btn xs ghost" id="rpAll">Semua</button><button class="btn xs ghost" id="rpNone">Kosong</button></span></h4>
+        <div id="rpPeople" class="stack" style="--gap:6px"></div>
+      </div>
+      <div class="sec">
+        <h4>Tampilan</h4>
+        <div class="field" style="margin-bottom:8px"><label>Jejak</label>
+          <select id="rpTrail"><option value="full">Jejak penuh</option><option value="5">Ekor 5 menit</option><option value="15">Ekor 15 menit</option><option value="0">Tanpa jejak</option></select></div>
+        <label class="rp-check"><input type="checkbox" id="rpGhost" checked> Tampilkan seluruh rute (tipis)</label>
+        <label class="rp-check"><input type="checkbox" id="rpSkip" checked> Lewati jeda tanpa pergerakan</label>
+        <label class="rp-check"><input type="checkbox" id="rpEvents" checked> Tampilkan kejadian di peta</label>
+      </div>
+      <div class="sec">
+        <h4>Kejadian <span class="badge" id="rpEvCount">0</span></h4>
+        <div id="rpEventList" class="feat-list" style="max-height:300px"></div>
+      </div>
+    </aside>
+    <div class="map-wrap">
+      <div id="rpMap"></div>
+      <div class="rp-clock" id="rpClock">--:--:--</div>
+      <div class="rp-bar">
+        <div class="rp-timeline" id="rpTimeline"><div class="rp-progress" id="rpProgress"></div><div class="rp-ticks" id="rpTicks"></div>
+          <input type="range" id="rpSlider" min="0" max="10000" value="0" step="1"></div>
+        <div class="row" style="gap:8px;flex-wrap:nowrap">
+          <button class="rp-btn" id="rpBack" title="Mundur 1 menit (←)">⏪</button>
+          <button class="rp-btn rp-play" id="rpPlay" title="Putar / jeda (spasi)">▶</button>
+          <button class="rp-btn" id="rpFwd" title="Maju 1 menit (→)">⏩</button>
+          <select id="rpSpeed" class="rp-speed">
+            <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option>
+            <option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option><option value="300">300×</option></select>
+          <span class="rp-time" id="rpTime">--</span>
+          <span style="flex:1"></span>
+          <button class="btn xs ghost" id="rpFit">⤢ Semua</button>
+          <button class="btn xs red" id="rpLive" title="Ikuti posisi terkini secara realtime">● LIVE</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PERSONEL ============ -->
+  <section data-pane="personel" class="hidden" style="padding:20px;overflow:auto">
+    <div class="grid" style="grid-template-columns:minmax(0,1fr) 400px;align-items:start">
+      <div class="card">
+        <div class="row between" style="margin-bottom:12px">
+          <h2 style="margin:0">Rekrut Personel</h2>
+          <input id="pSearch" placeholder="🔍 Nama / keahlian..." style="max-width:240px">
+        </div>
+        <div class="cat-filter" id="pCats" style="margin-bottom:14px"></div>
+        <div class="grid g2" id="pList"></div>
+      </div>
+      <div class="card" style="position:sticky;top:80px">
+        <h2>Tim Event Ini</h2>
+        <p class="muted" style="margin-top:0;font-size:.82rem">Personel yang sudah <b>setuju</b> dapat ditempatkan pada pos yang Anda buat di peta.</p>
+        <div id="teamList" class="stack"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TUGAS KHUSUS ============ -->
+  <section data-pane="tugas" class="hidden" style="padding:20px;overflow:auto">
+    <div class="card">
+      <div class="row between"><div><h2 style="margin:0">Tugas Khusus Pengamanan</h2>
+        <p class="muted" style="margin:4px 0 0">Beri tugas spesifik ke personel (kawal VIP, jaga objek, patroli...). Personel melihatnya di aplikasi mobile.</p></div>
+        <button class="btn amber" id="addTaskBtn">➕ Beri Tugas Khusus</button></div>
+      <div class="cards" id="taskList" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <!-- ============ LAPORAN & DARURAT ============ -->
+  <section data-pane="laporan" class="hidden" style="padding:20px;overflow:auto">
+    <div class="grid" style="grid-template-columns:minmax(0,1fr) 380px;align-items:start">
+      <div class="card"><h2>Laporan Kejadian dari Personel</h2><div id="reportList" class="stack"></div></div>
+      <div class="card"><h2>🚨 Sinyal Darurat (Panic)</h2><div id="panicList" class="stack"></div></div>
+    </div>
+  </section>
+
+  <!-- ============ PRESENSI & SCAN ============ -->
+  <section data-pane="presensi" class="hidden" style="padding:20px;overflow:auto">
+    <div class="grid g2" style="align-items:start">
+      <div class="card"><div class="row between"><h2 style="margin:0">Presensi Harian</h2><small class="muted" id="radiusInfo"></small></div>
+        <p class="muted" style="margin-top:4px;font-size:.82rem">Personel melakukan presensi masuk/keluar lewat aplikasi mobile, hanya bila berada dalam radius event.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Tanggal</th><th>Personel</th><th>Masuk</th><th>Keluar</th></tr></thead><tbody id="attTable"></tbody></table></div></div>
+      <div class="card"><div class="row between"><h2 style="margin:0">Log Scan QR Titik</h2>
+        <a class="btn sm ghost" id="printQrBtn" target="_blank">🖨️ Cetak semua QR</a></div>
+        <p class="muted" style="margin-top:4px;font-size:.82rem">Setiap pin memiliki QR. Tempel di lokasi; personel memindai dari aplikasi untuk mencatat kehadiran di titik.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Waktu</th><th>Titik</th><th>Personel</th><th>Jarak</th></tr></thead><tbody id="scanTable"></tbody></table></div></div>
+    </div>
+  </section>
+
+  <!-- ============ CHAT ============ -->
+  <section data-pane="chat" class="hidden" style="padding:20px;overflow:auto">
+    <div class="card"><h2>Chat, Telepon & Video Call (via internet)</h2>
+      <p class="muted" style="margin-top:0;font-size:.84rem">Hubungi personel event ini. Personel menjawab dari aplikasi mobile. Panggilan memerlukan izin mikrofon/kamera browser.</p>
+      <div id="threadList" class="stack"></div></div>
+  </section>
+
+  <!-- ============ PENUGASAN ============ -->
+  <section data-pane="penugasan" class="hidden" style="padding:20px;overflow:auto">
+    <div class="card">
+      <h2>Riwayat Perintah ke Personel</h2>
+      <div class="table-wrap"><table class="table"><thead><tr>
+        <th>Waktu</th><th>Personel</th><th>Tujuan</th><th>Jarak</th><th>Prioritas</th><th>Status</th><th></th></tr></thead>
+        <tbody id="dispTable"></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- ============ DETAIL ============ -->
+  <section data-pane="detail" class="hidden" style="padding:20px;overflow:auto">
+    <div class="grid g2" style="align-items:start">
+      <div class="card" id="detailCard"></div>
+      <div class="stack">
+        <div class="card"><h2>Dokumen Event</h2><div id="docList"></div></div>
+        <div class="card"><h2>Aksi</h2>
+          <div class="row">
+            <a class="btn ghost" id="editBtn">✏️ Edit Event</a>
+            <button class="btn green" id="finishBtn">✔ Tandai Selesai</button>
+            <button class="btn red" id="cancelBtn">✕ Batalkan Event</button>
+          </div>
+          <p class="muted" style="font-size:.8rem">Membatalkan event akan membatalkan semua hiring & perintah aktif. Token tidak dikembalikan otomatis.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/vendor/geoman/leaflet-geoman.min.js"></script>
+<script src="/vendor/antpath/leaflet-ant-path.js"></script>
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/vendor/hls/hls.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/mapkit.js"></script>
+<script src="/js/personnel-view.js"></script>
+<script src="/js/event-manage.js"></script>
+<script src="/js/playback.js"></script>
+</body>
+</html>

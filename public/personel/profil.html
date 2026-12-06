@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profil Saya — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Profil Saya</h1><p>Data Anda dikelola admin. Hubungi admin bila ada perubahan.</p></div></div>
+  <div class="grid g4" id="stats" style="margin-bottom:16px"></div>
+  <div class="card" style="margin-bottom:16px"><h2>🏅 Sertifikat Apresiasi</h2>
+    <p class="muted" style="margin-top:0;font-size:.84rem">Terbit otomatis bila client memberi rating 4 atau 5 bintang setelah event selesai.</p>
+    <div class="cards" id="certs"></div></div>
+  <div class="card" id="detail"></div>
+</div>
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/personnel-view.js"></script>
+<script>
+(async () => {
+  const { $, api, esc, fmt } = SE;
+  await SE.initLayout({ roles: ['personnel'], title: 'Profil Saya' });
+  const [meta, p, certs] = await Promise.all([api('/meta'), api('/portal/profile'), api('/portal/certificates')]);
+  const st = (ic, v, l) => `<div class="card stat"><div class="ic">${ic}</div><div><b>${v}</b><small class="muted">${l}</small></div></div>`;
+  $('#stats').innerHTML = st('✔', p.stats.accepted || 0, 'Tugas diterima') + st('⭐', p.rating.avg ?? '-', `Rating rata-rata (${p.rating.n})`)
+    + st('🏅', certs.length, 'Sertifikat') + st('💰', fmt.rp(p.daily_rate), 'Tarif harian');
+  $('#certs').innerHTML = certs.map((c) => `<div class="card" style="padding:14px">
+      <div class="stars">${'★'.repeat(c.rating)}${'☆'.repeat(5 - c.rating)}</div>
+      <h3 style="margin:6px 0 2px">${esc(c.event_name)}</h3><small class="muted">${esc(c.client_org || c.client_name)} · ${fmt.date(c.start_at)}</small>
+      ${c.rating_comment ? `<p style="font-size:.85rem;font-style:italic">“${esc(c.rating_comment)}”</p>` : ''}
+      <div class="row between" style="margin-top:8px"><code style="font-size:.72rem">${esc(c.certificate_no)}</code>
+      <a class="btn xs green" target="_blank" href="${esc(c.url)}">Lihat / Cetak</a></div></div>`).join('')
+    || '<div class="empty" style="grid-column:1/-1">Belum ada sertifikat.</div>';
+  $('#detail').innerHTML = PV.detailHtml(p);
+  PV.radar($('#pvRadar'), p.scores, meta.score_axes);
+  $('#pvBars').innerHTML = PV.scoreBars(p.scores, meta.score_axes);
+})();
+</script>
+</body>
+</html>

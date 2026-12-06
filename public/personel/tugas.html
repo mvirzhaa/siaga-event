@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Peta Tugas — SiagaEvent</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <section class="map-page">
+    <aside class="map-side">
+      <div class="sec"><h4>Event</h4><select id="evSel"></select>
+        <div class="demo-acc" style="margin-top:10px">📱 Presensi, laporan kejadian, panic button, scan QR & live tracking 5 m tersedia di <b>aplikasi mobile SiagaEvent</b>.</div></div>
+      <div class="sec" id="dispatchBox"></div>
+      <div class="sec"><h4>Tugas Khusus</h4><div id="taskBox" class="stack"></div></div>
+      <div class="sec"><h4>Lokasi Saya <span id="locState" class="badge">mati</span></h4>
+        <button class="btn sm block" id="locBtn">📡 Bagikan lokasi dari browser</button></div>
+      <div class="sec"><h4>Titik Penting</h4><div class="feat-list" id="pinList"></div></div>
+      <div class="sec"><h4>Tim</h4><div id="teamBox" class="feat-list"></div></div>
+    </aside>
+    <div class="map-wrap"><div id="map"></div></div>
+  </section>
+</div>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/vendor/antpath/leaflet-ant-path.js"></script>
+<script src="/vendor/hls/hls.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/mapkit.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, fmt, toast, qs } = SE;
+  await SE.initLayout({ roles: ['personnel'], title: 'Peta Tugas', full: true });
+  const meta = await api('/meta'); MK.setMeta(meta);
+  const hires = (await api('/portal/hires?status=accepted')).filter((h) => h.event_status === 'aktif');
+  if (!hires.length) { $('.map-wrap').innerHTML = '<div class="empty" style="padding-top:120px"><div class="big">🧭</div>Belum ada tugas aktif.</div>'; return; }
+  $('#evSel').innerHTML = hires.map((h) => `<option value="${h.event_id}">${esc(h.event_name)}</option>`).join('');
+  if (qs('event')) $('#evSel').value = qs('event');
+
+  const map = MK.baseMap('map', { center: [hires[0].lat, hires[0].lng], zoom: 18 });
+  const g = L.featureGroup().addTo(map), dg = L.featureGroup().addTo(map);
+  let me = null, data = null;
+
+  async function load() {
+    data = await api(`/portal/events/${$('#evSel').value}/map`);
+    g.clearLayers(); dg.clearLayers();
+    data.features.forEach((f) => {
+      const l = MK.drawFeature(f, g);
+      l.bindPopup(MK.popupHtml(f, f.kind === 'cctv' ? '<button class="btn xs red" data-live>▶ Lihat Live</button>' : (f.id === data.hire.post_feature_id ? '<div class="badge green" style="margin-top:6px">Pos Anda</div>' : '')));
+      if (f.kind === 'cctv') l.on('popupopen', (e) => { e.popup.getElement().querySelector('[data-live]').onclick = () => MK.playCCTV(f); });
+    });
+    const active = data.dispatches.find((d) => !['tiba', 'dibatalkan'].includes(d.status));
+    if (active) {
+      MK.antLine(MK.coords(active.route_geometry), active.color, { speed: 300, weight: 6 }).addTo(dg);
+      L.marker([active.target_lat, active.target_lng], { icon: MK.targetIcon() }).addTo(dg);
+      map.fitBounds(dg.getBounds().pad(0.3));
+      const next = { dikirim: [['diterima', '✔ Terima'], ['menuju', '🏃 Menuju']], diterima: [['menuju', '🏃 Menuju']], menuju: [['tiba', '📍 Sudah Tiba']] }[active.status] || [];
+      $('#dispatchBox').innerHTML = `<div class="dispatch-banner ${active.priority}"><b>${active.priority === 'darurat' ? '🚨 DARURAT' : '🧭 Perintah'}</b><br>
+        Menuju <b>${esc(active.target_label)}</b><br><small>${fmt.dist(active.distance_m)} · ±${fmt.dur(active.duration_s)} · ${esc(active.status)}</small>
+        ${active.instruction ? `<div style="margin-top:6px">📝 ${esc(active.instruction)}</div>` : ''}
+        <div class="row" style="margin-top:10px;gap:6px">${next.map(([s, l]) => `<button class="btn xs amber" data-st="${s}">${l}</button>`).join('')}</div></div>`;
+      $$('[data-st]').forEach((b) => b.onclick = async () => { await api(`/portal/dispatches/${active.id}/status`, { body: { status: b.dataset.st } }); toast('Status dikirim', 'ok'); load(); });
+    } else {
+      $('#dispatchBox').innerHTML = '<h4>Perintah</h4><small class="muted">Tidak ada perintah aktif.</small>';
+      if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.15), { maxZoom: 19 });
+    }
+    const TT = Object.fromEntries(meta.task_types.map((t) => [t.code, t]));
+    $('#taskBox').innerHTML = data.tasks.filter((t) => ['aktif', 'dikonfirmasi'].includes(t.status)).map((t) => `<div class="hire-item" style="display:block">
+      <b>${TT[t.task_type]?.icon || ''} ${esc(t.title)}</b>${t.subject_name ? `<br><small>🎯 ${esc(t.subject_name)}</small>` : ''}
+      ${t.feature_name ? `<br><small class="muted">📍 ${esc(t.feature_name)}</small>` : ''}${t.description ? `<p style="margin:4px 0;font-size:.84rem">${esc(t.description)}</p>` : ''}</div>`).join('')
+      || '<small class="muted">Tidak ada tugas khusus.</small>';
+    $('#pinList').innerHTML = data.features.filter((f) => f.kind === 'pin').map((f) => `<div class="feat" data-f="${f.id}"><span>${MK.pinCat(f.category).icon}</span><span class="nm">${esc(f.name)}</span>${f.id === data.hire.post_feature_id ? '<span class="badge green">pos saya</span>' : ''}</div>`).join('');
+    $$('[data-f]').forEach((el) => el.onclick = () => { const f = data.features.find((x) => x.id === +el.dataset.f); map.setView(MK.ll(f.geometry.coordinates), 19); });
+    $('#teamBox').innerHTML = data.team.map((t) => `<div class="feat">${t.icon} <span class="nm">${esc(t.full_name)}<br><small class="muted">${esc(t.post_name || '-')}</small></span></div>`).join('');
+  }
+  $('#evSel').onchange = load;
+  await load();
+
+  let watch = null;
+  $('#locBtn').onclick = () => {
+    if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; $('#locState').textContent = 'mati'; $('#locState').className = 'badge'; return; }
+    let last = null;
+    watch = navigator.geolocation.watchPosition(async (p) => {
+      const ll = [p.coords.latitude, p.coords.longitude];
+      if (!me) me = L.circleMarker(ll, { radius: 9, color: '#000', weight: 2, fillColor: '#00e5ff', fillOpacity: 1 }).addTo(map); else me.setLatLng(ll);
+      if (last && map.distance(last, ll) < 5) return; // kirim hanya jika bergerak ≥ 5 m
+      last = ll;
+      await api('/portal/location', { body: { lat: ll[0], lng: ll[1], accuracy: p.coords.accuracy } }).catch(() => {});
+      $('#locState').textContent = 'aktif'; $('#locState').className = 'badge green';
+    }, () => toast('Izin lokasi ditolak', 'err'), { enableHighAccuracy: true });
+  };
+  const s = SE.getSocket();
+  if (s) { s.on('dispatch:new', load); s.on('dispatch:changed', load); s.on('task:changed', load); }
+})().catch((e) => e.message !== 'redirect' && SE.toast(e.message, 'err'));
+</script>
+</body>
+</html>

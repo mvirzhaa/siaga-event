@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SiagaEvent — Masuk</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <section class="auth-hero">
+    <div class="horizon"></div><div class="grid-bg"></div>
+    <div class="brand" style="padding:0"><div class="brand-logo">🛡️</div><div>SiagaEvent<small>Event Security Platform</small></div></div>
+    <div style="position:relative">
+      <h1>Amankan setiap event dari <span>satu peta</span>.</h1>
+      <ul>
+        <li>🗺️ <div><b>Peta operasi</b><br>Pos, zona, rute evakuasi beranimasi, dan CCTV live dalam satu layar.</div></li>
+        <li>🪪 <div><b>Rekrut personel terverifikasi</b><br>Security, tenaga kesehatan, bodyguard, dan kebersihan lengkap dengan profil kompetensi.</div></li>
+        <li>🧭 <div><b>Kendali lapangan realtime</b><br>Tempatkan personel di pos dan arahkan mereka ke titik mana pun dengan rute.</div></li>
+      </ul>
+    </div>
+    <small style="color:#3f6a7d;position:relative">© 2026 SiagaEvent</small>
+  </section>
+
+  <section class="auth-form">
+    <div class="auth-box">
+      <div class="tabs" style="padding:0;margin-bottom:22px;background:none">
+        <button class="active" data-tab="login">Masuk</button>
+        <button data-tab="register">Daftar sebagai Client</button>
+      </div>
+
+      <form id="loginForm">
+        <h1>Selamat datang 👋</h1>
+        <p class="muted" style="margin-top:0">Masuk sebagai client, personel, atau admin.</p>
+        <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
+        <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div>
+        <button class="btn amber block" type="submit">Masuk</button>
+        <div class="demo-acc" style="margin-top:18px">
+          <b>Akun demo</b><br>
+          Admin: <code>admin@siagaevent.id</code> / <code>admin123</code><br>
+          Client: <code>client@siagaevent.id</code> / <code>client123</code><br>
+          Personel: <code>security01@siagaevent.id</code> / <code>personel123</code>
+        </div>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <h1>Buat akun client</h1>
+        <p class="muted" style="margin-top:0">Untuk penyelenggara / EO yang ingin mengelola keamanan event.</p>
+        <div class="field"><label class="req">Nama lengkap</label><input name="name" required></div>
+        <div class="field"><label>Organisasi / EO</label><input name="organization"></div>
+        <div class="grid g2">
+          <div class="field"><label class="req">Email</label><input name="email" type="email" required></div>
+          <div class="field"><label>No. HP</label><input name="phone"></div>
+        </div>
+        <div class="field"><label class="req">Password</label><input name="password" type="password" minlength="6" required></div>
+        <button class="btn amber block" type="submit">Daftar & Masuk</button>
+      </form>
+    </div>
+  </section>
+</div>
+
+<script src="/js/core.js"></script>
+<script>
+  const { $, $$, api, toast, qs } = SE;
+  const HOME = { client: '/client/', admin: '/admin/', personnel: '/personel/' };
+  const safeNext = () => { const n = qs('next') || ''; return n.startsWith('/') && !n.startsWith('//') ? n : null; };
+
+  // sudah login? langsung arahkan
+  api('/auth/me', { noRedirect: true }).then((u) => { location.href = safeNext() || HOME[u.role]; }).catch(() => {});
+
+  $$('.tabs button').forEach((b) => b.onclick = () => {
+    $$('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    $('#loginForm').classList.toggle('hidden', b.dataset.tab !== 'login');
+    $('#registerForm').classList.toggle('hidden', b.dataset.tab !== 'register');
+  });
+
+  async function submit(form, path) {
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const data = Object.fromEntries(new FormData(form));
+      const r = await api(path, { body: data, noRedirect: true });
+      location.href = safeNext() || HOME[r.user.role];
+    } catch (e) { toast(e.message, 'err'); }
+    finally { btn.disabled = false; }
+  }
+  $('#loginForm').onsubmit = (e) => { e.preventDefault(); submit(e.target, '/auth/login'); };
+  $('#registerForm').onsubmit = (e) => { e.preventDefault(); submit(e.target, '/auth/register'); };
+</script>
+</body>
+</html>

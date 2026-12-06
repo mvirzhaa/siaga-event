@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pengaturan — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Pengaturan</h1><p>Biaya token, jenis event, paket top up & info pembayaran.</p></div></div>
+  <div class="grid g2" style="align-items:start">
+    <div class="stack">
+      <div class="card"><h2>Biaya Token per Ukuran Event</h2><div id="sizes"></div></div>
+      <div class="card"><h2>Umum</h2>
+        <div class="grid g2">
+          <div class="field"><label>Bonus token pendaftaran</label><input id="bonus" type="number" min="0"></div>
+          <div class="field"><label>Harga per token (Rp, top up custom)</label><input id="price" type="number" min="0"></div>
+          <div class="field"><label>Bank</label><input id="bank"></div>
+          <div class="field"><label>No. rekening</label><input id="accno"></div>
+          <div class="field"><label>Atas nama</label><input id="accname"></div>
+          <div class="field"><label>E-wallet</label><input id="ewallet"></div>
+        </div>
+        <div class="field"><label>Catatan QRIS</label><input id="qris"></div>
+        <button class="btn amber" id="saveGen">Simpan</button></div>
+    </div>
+    <div class="stack">
+      <div class="card"><div class="row between"><h2 style="margin:0">Jenis Event</h2><button class="btn sm" id="addType">+ Jenis</button></div><div id="types" style="margin-top:10px"></div></div>
+      <div class="card"><div class="row between"><h2 style="margin:0">Paket Top Up</h2><button class="btn sm" id="addPkg">+ Paket</button></div><div id="pkgs" style="margin-top:10px"></div></div>
+    </div>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, fmt, toast, modal, confirmDialog } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Pengaturan' });
+  async function load() {
+    const d = await api('/admin/settings');
+    $('#sizes').innerHTML = d.event_sizes.map((s) => `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap">
+      <div style="flex:1"><b>${esc(s.label)}</b><br><small class="muted">${esc(s.description || '')}</small></div>
+      <input type="number" min="0" value="${s.token_cost}" style="width:100px" data-size="${s.code}"><span>token</span></div>`).join('') + '<button class="btn sm" style="margin-top:10px" id="saveSizes">Simpan biaya</button>';
+    $('#saveSizes').onclick = async () => { for (const i of $$('[data-size]')) await api('/admin/event-sizes/' + i.dataset.size, { method: 'PUT', body: { token_cost: +i.value } }); toast('Biaya token disimpan', 'ok'); };
+    const st = d.settings, pi = st.payment_info || {};
+    $('#bonus').value = st.signup_bonus ?? 0; $('#price').value = st.token_price ?? 1000;
+    $('#bank').value = pi.bank || ''; $('#accno').value = pi.account_no || ''; $('#accname').value = pi.account_name || ''; $('#ewallet').value = pi.ewallet || ''; $('#qris').value = pi.qris_note || '';
+    $('#types').innerHTML = d.event_types.map((t) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${esc(t.icon)} ${esc(t.name)} <small class="muted">(${t.used} event)</small></span>
+      ${t.used ? '' : `<button class="btn xs red" data-dt="${t.id}">Hapus</button>`}</div>`).join('');
+    $$('[data-dt]').forEach((b) => b.onclick = async () => { if (await confirmDialog('Hapus jenis event ini?')) { await api('/admin/event-types/' + b.dataset.dt, { method: 'DELETE' }); load(); } });
+    $('#pkgs').innerHTML = `<table class="table"><thead><tr><th>Paket</th><th>Token</th><th>Bonus</th><th>Harga</th><th></th></tr></thead><tbody>${d.packages.map((p) =>
+      `<tr><td>${esc(p.name)} ${p.is_active ? '' : '<span class="badge red">off</span>'}</td><td>${p.tokens}</td><td>${p.bonus}</td><td>${fmt.rp(p.price)}</td>
+      <td style="white-space:nowrap"><button class="btn xs ghost" data-ep='${esc(JSON.stringify(p))}'>Edit</button> <button class="btn xs red" data-dp="${p.id}">✕</button></td></tr>`).join('')}</tbody></table>`;
+    $$('[data-ep]').forEach((b) => b.onclick = () => pkgForm(JSON.parse(b.dataset.ep)));
+    $$('[data-dp]').forEach((b) => b.onclick = async () => { if (await confirmDialog('Hapus paket?')) { await api('/admin/packages/' + b.dataset.dp, { method: 'DELETE' }); load(); } });
+  }
+  function pkgForm(p = {}) {
+    modal({ title: p.id ? 'Edit Paket' : 'Paket Baru', body: `<div class="grid g2">
+      <div class="field"><label>Nama</label><input id="pn" value="${esc(p.name || '')}"></div><div class="field"><label>Harga (Rp)</label><input id="pp" type="number" value="${p.price || ''}"></div>
+      <div class="field"><label>Token</label><input id="pt" type="number" value="${p.tokens || ''}"></div><div class="field"><label>Bonus token</label><input id="pb" type="number" value="${p.bonus || 0}"></div></div>
+      <label style="text-transform:none;letter-spacing:0"><input type="checkbox" id="pa" ${p.is_active !== false ? 'checked' : ''}> Aktif</label>`,
+    foot: [{ label: 'Batal', cls: 'ghost' }, { label: 'Simpan', cls: 'amber', onClick: async ({ el }) => {
+      const body = { name: $('#pn', el).value, price: $('#pp', el).value, tokens: $('#pt', el).value, bonus: $('#pb', el).value, is_active: $('#pa', el).checked };
+      await api(p.id ? '/admin/packages/' + p.id : '/admin/packages', { method: p.id ? 'PUT' : 'POST', body }); load();
+    } }] });
+  }
+  $('#addPkg').onclick = () => pkgForm();
+  $('#addType').onclick = () => modal({ title: 'Jenis Event Baru', body: '<div class="grid" style="grid-template-columns:90px 1fr"><div class="field"><label>Ikon</label><input id="ti" value="📌"></div><div class="field"><label>Nama</label><input id="tn"></div></div>',
+    foot: [{ label: 'Batal', cls: 'ghost' }, { label: 'Simpan', cls: 'amber', onClick: async ({ el }) => { await api('/admin/event-types', { body: { name: $('#tn', el).value, icon: $('#ti', el).value } }); load(); } }] });
+  $('#saveGen').onclick = async () => {
+    await api('/admin/settings', { method: 'PUT', body: { signup_bonus: +$('#bonus').value, token_price: +$('#price').value,
+      payment_info: { bank: $('#bank').value, account_no: $('#accno').value, account_name: $('#accname').value, ewallet: $('#ewallet').value, qris_note: $('#qris').value } } });
+    toast('Pengaturan disimpan', 'ok');
+  };
+  load();
+})();
+</script>
+</body>
+</html>

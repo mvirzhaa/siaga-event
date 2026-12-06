@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoring Live — SiagaEvent</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div id="panicBar"></div>
+  <section class="map-page">
+    <aside class="map-side">
+      <div class="sec"><h4>Event Berlangsung <span class="badge" id="nEv">0</span></h4><div class="feat-list" id="evList"></div></div>
+      <div class="sec"><h4>🚨 Darurat <span class="badge red" id="nPanic">0</span></h4><div class="stack" id="panicList"></div></div>
+      <div class="sec"><h4>Personel On Duty <span class="badge" id="nDuty">0</span></h4>
+        <div class="row" style="gap:6px;margin-bottom:8px;font-size:.78rem"><span style="color:var(--green)">● tracking aktif</span><span class="muted">○ tracking mati</span></div>
+        <div class="feat-list" id="dutyList" style="max-height:340px"></div></div>
+      <div class="sec"><h4>Aktivitas Terkini</h4><div id="feed" class="stack" style="font-size:.82rem;max-height:300px;overflow:auto"></div></div>
+    </aside>
+    <div class="map-wrap"><div id="map"></div></div>
+  </section>
+</div>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/mapkit.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, fmt, toast } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Monitoring Live', full: true });
+  const meta = await api('/meta'); MK.setMeta(meta);
+  const map = MK.baseMap('map', { center: [-6.595, 106.8], zoom: 13 });
+  const gEv = L.featureGroup().addTo(map), gP = L.featureGroup().addTo(map), gA = L.featureGroup().addTo(map), gR = L.featureGroup().addTo(map);
+  const markers = new Map();
+  let data, first = true;
+  const live = (p) => p.last_location_at && Date.now() - new Date(p.last_location_at) < 15 * 60 * 1000;
+
+  function feed(html) {
+    $('#feed').insertAdjacentHTML('afterbegin', `<div style="border-left:2px solid var(--neon);padding-left:8px">${html}<br><small class="muted">${new Date().toLocaleTimeString('id-ID')}</small></div>`);
+  }
+
+  async function load() {
+    data = await api('/admin/monitor');
+    gEv.clearLayers(); gP.clearLayers(); gA.clearLayers(); gR.clearLayers(); markers.clear();
+    data.events.forEach((e) => {
+      L.circle([e.lat, e.lng], { radius: e.attendance_radius_m, color: '#00e5ff', weight: 1.5, dashArray: '4 8', fillOpacity: 0.05 }).addTo(gEv);
+      L.marker([e.lat, e.lng], { icon: L.divIcon({ className: '', iconSize: [16, 16], html: '<div style="width:16px;height:16px;border-radius:50%;border:2px solid #00e5ff;background:#000;box-shadow:var(--glow-lg)"></div>' }) })
+        .bindTooltip(`${esc(e.name)} · ${esc(e.client_org || '')}`, { permanent: true, direction: 'top', offset: [0, -10] }).addTo(gEv);
+    });
+    data.on_duty.forEach((p) => {
+      if (p.last_lat == null) return;
+      const m = L.marker([p.last_lat, p.last_lng], { icon: MK.personIcon(p.photo, p.tracking_on ? '#22f5a0' : '#6f93a6', p.tracking_on && live(p)) })
+        .bindPopup(() => `<b>${esc(p.full_name)}</b><div style="font-size:12px">${esc(p.category_icon)} ${esc(p.category_name)} · ${esc(p.event_name)}<br>
+          Pos: ${esc(p.post_name || '-')}<br>Tracking: ${p.tracking_on ? '<b style="color:#22f5a0">AKTIF</b>' : 'mati'} · update ${p.last_location_at ? fmt.ago(p.last_location_at) : '-'}
+          ${p.phone ? '<br>📞 ' + esc(p.phone) : ''}<br>Presensi: ${p.today_attendance && p.today_attendance.check_in_at ? 'masuk ' + new Date(p.today_attendance.check_in_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'belum'}</div>
+          <a class="btn xs" style="margin-top:6px" href="/client/event.html?id=${p.event_id}">Buka event</a>`)
+        .addTo(gP);
+      markers.set(p.personnel_id, m);
+    });
+    const activeP = data.panics.filter((a) => a.status === 'aktif');
+    activeP.forEach((a) => L.marker([a.lat, a.lng], { icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20], html: '<div class="alert-icon">🚨</div>' }), zIndexOffset: 5000 })
+      .bindPopup(`<b>🚨 ${esc(a.full_name)}</b><div style="font-size:12px">${esc(a.event_name)} · ${fmt.ago(a.created_at)}${a.phone ? '<br>📞 ' + esc(a.phone) : ''}</div>
+        <a class="btn xs red" style="margin-top:6px" href="/client/event.html?id=${a.event_id}&tab=laporan">Tangani</a>`).addTo(gA));
+    data.reports.filter((r) => r.lat && r.status !== 'selesai').forEach((r) => {
+      const c = meta.incident_categories.find((x) => x.code === r.category) || { icon: '📝', name: r.category };
+      L.marker([r.lat, r.lng], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="report-icon">${c.icon}</div>` }) })
+        .bindPopup(`<b>${c.icon} ${esc(c.name)}</b><div style="font-size:12px">${esc(r.full_name)} · ${esc(r.event_name)} · ${fmt.ago(r.created_at)}</div><p>${esc(r.description)}</p>`).addTo(gR);
+    });
+
+    $('#nEv').textContent = data.events.length;
+    $('#evList').innerHTML = data.events.map((e) => `<div class="feat" data-ev="${e.id}"><span>📍</span><span class="nm">${esc(e.name)}<br><small class="muted">${fmt.dt(e.start_at)} – ${fmt.dt(e.end_at)}</small></span></div>`).join('') || '<small class="muted">Tidak ada event berlangsung</small>';
+    $$('[data-ev]').forEach((el) => el.onclick = () => { const e = data.events.find((x) => x.id === +el.dataset.ev); map.setView([e.lat, e.lng], 18); });
+    $('#nDuty').textContent = data.on_duty.length;
+    $('#dutyList').innerHTML = data.on_duty.map((p) => `<div class="feat" data-p="${p.personnel_id}"><img src="${esc(p.photo)}" style="width:26px;height:26px;border-radius:50%">
+      <span class="nm">${esc(p.full_name)}<br><small class="muted">${esc(p.event_name)}</small></span>
+      <span style="color:${p.tracking_on ? 'var(--green)' : 'var(--muted)'}">${p.tracking_on ? '●' : '○'}</span></div>`).join('') || '<small class="muted">-</small>';
+    $$('[data-p]').forEach((el) => el.onclick = () => { const m = markers.get(+el.dataset.p); if (m) { map.setView(m.getLatLng(), 19); m.openPopup(); } else toast('Belum ada lokasi'); });
+    $('#nPanic').textContent = activeP.length;
+    $('#panicList').innerHTML = activeP.map((a) => `<div class="hire-item" style="border-color:var(--red)"><img src="${esc(a.photo)}"><div class="grow"><b>${esc(a.full_name)}</b><br>
+      <small class="muted">${esc(a.event_name)} · ${fmt.ago(a.created_at)}</small></div><button class="btn xs red" data-ap="${a.id}">Lokasi</button></div>`).join('') || '<small class="muted">Aman — tidak ada sinyal darurat.</small>';
+    $$('[data-ap]').forEach((b) => b.onclick = () => { const a = activeP.find((x) => x.id === +b.dataset.ap); map.setView([a.lat, a.lng], 19); });
+    $('#panicBar').innerHTML = activeP.length ? `<div class="panic-bar"><b style="font-family:var(--font-display);letter-spacing:.1em">🚨 ${activeP.length} SINYAL DARURAT AKTIF</b><span>${activeP.map((a) => esc(a.full_name) + ' (' + esc(a.event_name) + ')').join(', ')}</span></div>` : '';
+    if (first) {
+      first = false;
+      const b = L.featureGroup([gEv, gP]).getBounds();
+      if (b.isValid()) map.fitBounds(b.pad(0.2), { maxZoom: 17 });
+    }
+  }
+  await load();
+
+  const s = SE.getSocket();
+  if (s) {
+    s.on('personnel:location', (loc) => {
+      const m = markers.get(loc.personnel_id);
+      const p = data.on_duty.find((x) => x.personnel_id === loc.personnel_id);
+      if (p) Object.assign(p, { last_lat: loc.lat, last_lng: loc.lng, last_location_at: loc.at, tracking_on: loc.tracking_on ?? p.tracking_on });
+      if (m) { m.setLatLng([loc.lat, loc.lng]); if (p) m.setIcon(MK.personIcon(p.photo, p.tracking_on ? '#22f5a0' : '#6f93a6', true)); }
+      else load();
+    });
+    s.on('personnel:tracking', (t) => { feed(`📡 ${esc(t.name)} ${t.tracking_on ? 'menyalakan' : 'mematikan'} live tracking`); load(); });
+    s.on('panic:new', (a) => { feed(`<b style="color:var(--red)">🚨 ${esc(a.full_name)} — PANIC (${esc(a.event_name)})</b>`); toast(`🚨 DARURAT: ${a.full_name}`, 'err'); load(); });
+    s.on('panic:changed', load);
+    s.on('report:new', (r) => { feed(`📝 Laporan ${esc(r.category)} dari ${esc(r.full_name)} (${esc(r.event_name || '')})`); load(); });
+    s.on('checkpoint:scan', (x) => feed(`▦ ${esc(x.personnel_name)} scan QR di "${esc(x.feature_name)}" (${esc(x.event_name || '')})`));
+  }
+  setInterval(load, 60000);
+})().catch((e) => e.message !== 'redirect' && SE.toast(e.message, 'err'));
+</script>
+</body>
+</html>

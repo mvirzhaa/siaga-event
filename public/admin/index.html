@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Admin — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Dashboard</h1><p>Ringkasan platform SiagaEvent.</p></div>
+    <a class="btn amber" href="/admin/monitor.html">📡 Buka Monitoring Live</a></div>
+  <div class="grid g3" id="stats"></div>
+  <div class="grid g2" style="margin-top:16px;align-items:start">
+    <div class="card"><h2>Personel per Kategori</h2><canvas id="catChart" height="200"></canvas></div>
+    <div class="card"><h2>Event Terbaru</h2><div class="table-wrap"><table class="table"><thead><tr><th>Event</th><th>Client</th><th>Mulai</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div></div>
+  </div>
+</div>
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, api, esc, fmt, eventPhase } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Dashboard' });
+  const s = await api('/admin/stats');
+  const st = (ic, v, l, href) => `<a class="card stat" href="${href}"><div class="ic">${ic}</div><div><b>${v}</b><small class="muted">${l}</small></div></a>`;
+  $('#stats').innerHTML = st('🏢', s.clients, 'Client terdaftar', '/admin/client.html') + st('🪪', s.personnel, 'Personel', '/admin/personel.html')
+    + st('📅', `${s.active_events}/${s.events}`, 'Event aktif / total', '/admin/event.html') + st('🤝', s.hires_accepted, 'Penugasan diterima', '/admin/event.html')
+    + st('💳', s.pending_topups, 'Top up menunggu verifikasi', '/admin/topup.html') + st('💰', fmt.rp(s.revenue), 'Pendapatan top up', '/admin/topup.html');
+  Chart.defaults.color = '#9fdcec'; Chart.defaults.borderColor = 'rgba(0,229,255,.15)';
+  new Chart($('#catChart'), { type: 'bar', data: { labels: s.per_category.map((c) => `${c.icon} ${c.name}`),
+    datasets: [{ data: s.per_category.map((c) => c.n), backgroundColor: 'rgba(0,229,255,.25)', borderColor: '#00e5ff', borderWidth: 1.5, borderRadius: 6 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  $('#recent').innerHTML = s.recent_events.map((e) => { const ph = eventPhase({ ...e, end_at: e.start_at }); return `<tr><td>${esc(e.name)}</td><td>${esc(e.client_name)}</td>
+    <td>${fmt.dt(e.start_at)}</td><td><span class="badge ${e.status === 'aktif' ? 'green' : e.status === 'dibatalkan' ? 'red' : ''}">${esc(e.status)}</span></td></tr>`; }).join('');
+})();
+</script>
+</body>
+</html>

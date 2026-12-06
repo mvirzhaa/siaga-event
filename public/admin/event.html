@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Semua Event — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Semua Event</h1><p>Admin dapat membuka peta operasi setiap event (mode pantau).</p></div></div>
+  <div class="card" style="padding:0"><div class="table-wrap"><table class="table">
+    <thead><tr><th>Event</th><th>Client</th><th>Waktu</th><th>Ukuran</th><th>Personel</th><th>Laporan</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, api, esc, fmt, eventPhase } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Semua Event' });
+  const rows = await api('/admin/events');
+  $('#rows').innerHTML = rows.map((e) => { const ph = eventPhase(e); return `<tr><td><b>${esc(e.name)}</b><br><small class="muted">${esc(e.type_name || '')} · ${esc((e.address || '').slice(0, 60))}</small></td>
+    <td>${esc(e.client_org || e.client_name)}</td><td>${fmt.dt(e.start_at)}<br><small class="muted">s.d. ${fmt.dt(e.end_at)}</small></td>
+    <td>${esc(e.size_label)} <small class="muted">(${e.token_cost} token)</small></td><td>${e.personnel_count}</td><td>${e.report_count}</td>
+    <td><span class="badge ${ph.cls}">${ph.label}</span></td><td><a class="btn xs" href="/client/event.html?id=${e.id}">Pantau →</a></td></tr>`; }).join('')
+    || '<tr><td colspan="8" class="empty">Belum ada event</td></tr>';
+})();
+</script>
+</body>
+</html>

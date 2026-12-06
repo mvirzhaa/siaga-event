@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tawaran & Tugas — SiagaEvent</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="card" style="margin-bottom:16px" id="hello"></div>
+  <div id="dispatchAlert"></div>
+
+  <div class="tabs" style="border-radius:8px 12px 0 0;margin-top:16px" id="tabs">
+    <button class="active" data-t="pending">📨 Tawaran & Negosiasi <span class="badge amber" id="nPending">0</span></button>
+    <button data-t="accepted">✔ Tugas Saya <span class="badge green" id="nAccepted">0</span></button>
+    <button data-t="history">🕘 Riwayat</button>
+  </div>
+  <div class="cards" style="margin-top:16px" id="list"></div>
+</div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/vendor/antpath/leaflet-ant-path.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/mapkit.js"></script>
+<script>
+const { $, $$, api, esc, fmt, toast, modal, qs, eventPhase } = SE;
+let hires = [], tab = 'pending', meta;
+
+function card(h) {
+  const ph = eventPhase({ status: h.event_status, start_at: h.start_at, end_at: h.end_at });
+  const st = { pending: ['amber', 'Menunggu jawaban Anda'], accepted: ['green', 'Diterima'], rejected: ['red', 'Ditolak'], cancelled: ['', 'Dibatalkan client'] }[h.status];
+  return `<div class="card ev-card">
+    <div class="ev-cover" style="${h.cover_photo ? `background-image:url('${esc(h.cover_photo)}')` : ''}">
+      ${h.cover_photo ? '' : `<div class="ph">${esc(h.type_icon || '📌')}</div>`}
+      <div class="badges"><span class="badge ${st[0]}">${st[1]}</span><span class="badge ${ph.cls}">${ph.label}</span></div></div>
+    <div class="ev-body">
+      <small class="muted">${esc(h.type_icon || '')} ${esc(h.type_name || '')} · Event ${esc(h.size_label)}</small>
+      <h3 style="margin:0">${esc(h.event_name)}</h3>
+      <div class="ev-meta">🏢 <span>${esc(h.client_org || h.client_name)}</span></div>
+      <div class="ev-meta">🕒 <span>${fmt.dt(h.start_at)} – ${fmt.dt(h.end_at)}</span></div>
+      <div class="ev-meta">📍 <span>${esc(h.address || '-')}</span></div>
+      ${h.post_name ? `<div class="ev-meta">🛡️ <span>Pos: <b>${esc(h.post_name)}</b></span></div>` : ''}
+      <div class="ev-meta">💰 <span>${h.status === 'accepted' ? `Tarif disepakati <b>${fmt.rp(h.agreed_rate)}</b>/hari` : `Tawaran <b>${fmt.rp(h.offered_rate)}</b>/hari`}
+        ${h.status === 'pending' ? (h.turn === 'personnel' ? ' <span class="badge amber">Giliran Anda</span>' : ' <span class="badge blue">Menunggu client</span>') : ''}</span></div>
+      ${h.rating ? `<div class="ev-meta">⭐ <span class="stars">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span></div>` : ''}
+      <div class="ev-foot">
+        <button class="btn sm ghost block" data-open="${h.id}">Lihat Detail Event</button>
+        ${h.status === 'accepted' && h.event_status === 'aktif' ? `<a class="btn sm block" href="/personel/tugas.html?event=${h.event_id}">🧭 Peta Tugas</a>` : ''}
+        ${h.certificate_no ? `<a class="btn sm green block" target="_blank" href="/sertifikat/${encodeURIComponent(h.certificate_no)}">🏅 Sertifikat</a>` : ''}
+      </div></div></div>`;
+}
+
+function render() {
+  const now = Date.now();
+  const sets = {
+    pending: hires.filter((h) => h.status === 'pending' && h.event_status === 'aktif'),
+    accepted: hires.filter((h) => h.status === 'accepted' && h.event_status === 'aktif' && new Date(h.end_at) > now - 864e5),
+  };
+  sets.history = hires.filter((h) => !sets.pending.includes(h) && !sets.accepted.includes(h));
+  $('#nPending').textContent = sets.pending.length;
+  $('#nAccepted').textContent = sets.accepted.length;
+  $('#list').innerHTML = sets[tab].map(card).join('') || `<div class="card empty" style="grid-column:1/-1"><div class="big">${tab === 'pending' ? '📭' : '🗂️'}</div>
+    ${tab === 'pending' ? 'Belum ada tawaran baru. Anda akan mendapat notifikasi saat ada client yang ingin merekrut.' : 'Tidak ada data.'}</div>`;
+  $$('[data-open]').forEach((b) => b.onclick = () => openHire(+b.dataset.open));
+}
+
+async function openHire(id) {
+  const h = await api('/portal/hires/' + id);
+  const foot = [{ label: 'Tutup', cls: 'ghost' }];
+  if (['pending', 'accepted'].includes(h.status) && window.Comms) {
+    foot.push({ label: '💬 Chat Client', cls: 'ghost', onClick: () => { Comms.openChat(h.id, { title: h.client_org || h.client_name, subtitle: h.event_name }); } });
+  }
+  if (h.status === 'pending') {
+    foot.push({ label: '✕ Tidak Setuju', cls: 'red', onClick: () => respond(h, 'reject') });
+    if (h.turn === 'personnel') {
+      foot.push({ label: '↔ Tawar', cls: '', onClick: () => respond(h, 'counter') });
+      foot.push({ label: `✔ Setuju ${fmt.rp(h.offered_rate)}`, cls: 'green', onClick: () => respond(h, 'accept') });
+    }
+  }
+  const m = modal({ title: 'Detail Event', size: 'lg', foot, body: `
+    ${h.cover_photo ? `<img src="${esc(h.cover_photo)}" style="width:100%;max-height:220px;object-fit:cover;border-radius:8px;margin-bottom:12px">` : ''}
+    <h2>${esc(h.event_name)}</h2>
+    ${h.message ? `<div class="demo-acc" style="margin-bottom:12px">💬 <b>Pesan dari client:</b><br>${esc(h.message)}</div>` : ''}
+    <div class="grid g2">
+      <dl class="kv" style="grid-template-columns:110px 1fr">
+        <dt>Penyelenggara</dt><dd>${esc(h.client_org || h.client_name)}</dd>
+        ${h.client_phone ? `<dt>Kontak</dt><dd>${esc(h.client_phone)}</dd>` : ''}
+        <dt>Jenis</dt><dd>${esc(h.type_icon || '')} ${esc(h.type_name || '-')}</dd>
+        <dt>Ukuran</dt><dd>${esc(h.size_label)}</dd>
+        <dt>Mulai</dt><dd>${fmt.dt(h.start_at)}</dd>
+        <dt>Selesai</dt><dd>${fmt.dt(h.end_at)}</dd>
+        <dt>Alamat</dt><dd>${esc(h.address || '-')}</dd>
+        <dt>Tim terkonfirmasi</dt><dd>${h.team_size} personel</dd>
+        ${h.post_name ? `<dt>Pos Anda</dt><dd>${esc(h.post_name)}</dd>` : ''}
+      </dl>
+      <div><div id="miniMap" style="height:260px;border-radius:8px;position:relative"></div></div>
+    </div>
+    ${h.event_description ? `<p>${esc(h.event_description)}</p>` : ''}
+    ${h.documents.length ? `<div class="section-title">Dokumen Event</div>${h.documents.map((d) =>
+      `<div>📎 <a href="${esc(d.file_path)}" target="_blank">${esc(d.original_name)}</a></div>`).join('')}` : ''}
+    <div class="section-title">Tarif & Negosiasi</div>
+    <div>${h.status === 'accepted' ? `✔ Disepakati <b>${fmt.rp(h.agreed_rate)}</b>/hari` : `Tawaran terakhir <b>${fmt.rp(h.offered_rate)}</b>/hari`}
+      ${h.status === 'pending' ? (h.turn === 'personnel' ? '<span class="badge amber">Giliran Anda menjawab</span>' : '<span class="badge blue">Menunggu jawaban client</span>') : ''}</div>
+    <div class="offer-log">${(h.offers || []).map((o) => `${o.by_role === 'client' ? 'Client' : 'Anda'} ${{ offer: 'menawarkan', counter: 'menawar', accept: 'menyetujui', reject: 'menolak' }[o.action]}${o.amount ? ' <b>' + fmt.rp(o.amount) + '</b>' : ''}${o.note ? ' — “' + esc(o.note) + '”' : ''} · ${fmt.ago(o.created_at)}`).join('<br>')}</div>
+    ${h.status === 'pending' ? `<div class="grid g2" style="margin-top:14px">
+      ${h.turn === 'personnel' ? `<div class="field"><label>Tawar balik (Rp/hari)</label><input id="respAmt" type="number" min="10000" step="5000" value="${h.offered_rate}"></div>` : ''}
+      <div class="field"><label>Catatan untuk client</label><input id="respNote" placeholder="mis. Siap hadir 1 jam sebelum acara"></div></div>` : ''}
+    ${h.response_note ? `<p class="muted">Catatan Anda: ${esc(h.response_note)}</p>` : ''}`,
+  });
+  const map = MK.baseMap(m.el.querySelector('#miniMap'), { center: [h.lat, h.lng], zoom: 17 });
+  L.marker([h.lat, h.lng]).bindTooltip('Lokasi event').addTo(map);
+  const g = L.featureGroup().addTo(map);
+  h.features.filter((f) => f.kind !== 'cctv').forEach((f) => {
+    const l = MK.drawFeature(f, g);
+    l.bindTooltip(f.name);
+    if (f.id === h.post_feature_id && l.setZIndexOffset) l.setZIndexOffset(2000);
+  });
+  if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.2), { maxZoom: 18 });
+  setTimeout(() => map.invalidateSize(), 150);
+}
+
+async function respond(h, action) {
+  const note = $('#respNote') ? $('#respNote').value : '';
+  const amount = $('#respAmt') ? $('#respAmt').value : undefined;
+  if (action === 'counter' && +amount === +h.offered_rate) throw new Error('Ubah nominal untuk menawar, atau pilih Setuju');
+  await api(`/portal/hires/${h.id}/respond`, { body: { action, amount, note } });
+  toast({ accept: 'Deal! Anda masuk tim event ini 👍', counter: 'Tawaran balik terkirim ke client', reject: 'Tawaran ditolak' }[action], action === 'reject' ? '' : 'ok');
+  await load();
+}
+
+async function load() {
+  hires = await api('/portal/hires');
+  render();
+  const ds = await api('/portal/dispatches?active=1');
+  $('#dispatchAlert').innerHTML = ds.map((d) => `<div class="dispatch-banner ${d.priority}" style="margin-bottom:10px">
+    <div class="row between"><div><b style="font-size:1.05rem">${d.priority === 'darurat' ? '🚨 PERINTAH DARURAT' : '🧭 Perintah menuju titik'}</b><br>
+    Segera menuju <b>${esc(d.target_label)}</b> · ${fmt.dist(d.distance_m)} · ${esc(d.event_name)}
+    ${d.instruction ? `<br>📝 ${esc(d.instruction)}` : ''}</div>
+    <a class="btn amber" href="/personel/tugas.html?event=${d.event_id}&dispatch=${d.id}">Buka Rute →</a></div></div>`).join('');
+}
+
+(async () => {
+  const user = await SE.initLayout({ roles: ['personnel'], title: 'Tawaran & Tugas' });
+  meta = await api('/meta'); MK.setMeta(meta);
+  const prof = await api('/portal/profile');
+  $('#hello').innerHTML = `<div class="row" style="gap:14px"><img src="${esc(prof.photo)}" class="p-photo">
+    <div style="flex:1"><h2 style="margin:0">Halo, ${esc(prof.full_name)} 👋</h2>
+    <span class="badge" style="background:${esc(prof.category_color)};color:#fff">${esc(prof.category_icon)} ${esc(prof.category_name)}</span>
+    <small class="muted"> · ${prof.stats.accepted || 0} tugas diterima · ${prof.stats.pending || 0} menunggu jawaban</small></div>
+    <a class="btn ghost" href="/personel/profil.html">Profil Saya</a></div>`;
+  $$('#tabs button').forEach((b) => b.onclick = () => { tab = b.dataset.t; $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b)); render(); });
+  await load();
+  if (qs('hire')) openHire(+qs('hire')).catch((e) => toast(e.message, 'err'));
+  const s = SE.getSocket();
+  if (s) { s.on('notification', () => load()); s.on('dispatch:new', () => load()); }
+})();
+</script>
+</body>
+</html>

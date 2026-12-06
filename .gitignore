@@ -1,0 +1,7 @@
+node_modules/
+.env
+uploads/*
+!uploads/.gitkeep
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/

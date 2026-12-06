@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Data Personel — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Data Personel</h1><p>Database personel yang dapat direkrut client.</p></div>
+    <a class="btn amber" href="/admin/personel-form.html">➕ Tambah Personel</a></div>
+  <div class="row between" style="margin-bottom:14px">
+    <div class="cat-filter" id="cats"></div>
+    <input id="q" placeholder="🔍 Nama / email..." style="max-width:260px">
+  </div>
+  <div class="card" style="padding:0"><div class="table-wrap"><table class="table">
+    <thead><tr><th>Personel</th><th>Kategori</th><th>Kesehatan</th><th>Pengalaman</th><th>Skor</th><th>Tugas</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div></div>
+</div>
+<script src="/vendor/chartjs/chart.umd.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/personnel-view.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, toast, confirmDialog } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Data Personel' });
+  const meta = await api('/meta');
+  let cat = '', list = [];
+  $('#cats').innerHTML = '<button class="active" data-c="">Semua</button>' + meta.personnel_categories.map((c) => `<button data-c="${c.code}">${c.icon} ${esc(c.name)}</button>`).join('');
+  $$('#cats button').forEach((b) => b.onclick = () => { cat = b.dataset.c; $$('#cats button').forEach((x) => x.classList.toggle('active', x === b)); load(); });
+  let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+  async function load() {
+    list = await api(`/admin/personnel?category=${cat}&q=${encodeURIComponent($('#q').value)}`);
+    $('#rows').innerHTML = list.map((p) => `<tr>
+      <td><div class="row" style="flex-wrap:nowrap"><img src="${esc(p.photo)}" style="width:40px;height:40px;border-radius:8px;object-fit:cover">
+        <div><b>${esc(p.full_name)}</b><br><small class="muted">${esc(p.email)} · ${esc(p.phone || '')}</small></div></div></td>
+      <td>${esc(p.category_icon)} ${esc(p.category_name)}</td><td><small>${esc(p.health_status)}</small></td>
+      <td>${p.experience_years} th</td><td><span class="badge amber">★ ${PV.avg(p.scores)}</span></td><td>${p.jobs}</td>
+      <td><span class="badge ${p.status === 'aktif' ? 'green' : 'red'}">${p.status}</span></td>
+      <td style="white-space:nowrap"><button class="btn xs ghost" data-d="${p.id}">Detail</button>
+        <a class="btn xs" href="/admin/personel-form.html?id=${p.id}">Edit</a>
+        <button class="btn xs red" data-x="${p.id}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">Tidak ada data</td></tr>';
+    $$('[data-d]').forEach((b) => b.onclick = async () => {
+      const p = await api('/admin/personnel/' + b.dataset.d);
+      const c = meta.personnel_categories.find((x) => x.code === p.category);
+      PV.open({ ...p, category_name: c.name, category_icon: c.icon, category_color: c.color }, meta.score_axes,
+        { foot: [{ label: 'Tutup', cls: 'ghost' }, { label: 'Edit', cls: 'amber', onClick: () => { location.href = '/admin/personel-form.html?id=' + p.id; } }] });
+    });
+    $$('[data-x]').forEach((b) => b.onclick = async () => {
+      if (!(await confirmDialog('Hapus personel ini beserta akunnya? Riwayat tugasnya ikut terhapus.'))) return;
+      await api('/admin/personnel/' + b.dataset.x, { method: 'DELETE' }); toast('Dihapus', 'ok'); load();
+    });
+  }
+  load();
+})();
+</script>
+</body>
+</html>

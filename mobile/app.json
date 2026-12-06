@@ -1,0 +1,81 @@
+{
+  "expo": {
+    "name": "SiagaEvent",
+    "slug": "siagaevent-personel",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#02050a",
+    "scheme": "siagaevent",
+    "ios": {
+      "bundleIdentifier": "id.siagaevent.personel",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Lokasi dipakai untuk presensi, laporan kejadian, dan live tracking saat bertugas.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Live tracking tetap berjalan saat aplikasi di latar belakang selama Anda bertugas.",
+        "NSCameraUsageDescription": "Kamera dipakai untuk scan QR titik, foto laporan, presensi, dan video call.",
+        "NSMicrophoneUsageDescription": "Mikrofon dipakai untuk telepon dan video call dengan client.",
+        "NSPhotoLibraryUsageDescription": "Pilih foto untuk laporan kejadian dan chat.",
+        "UIBackgroundModes": [
+          "location",
+          "audio",
+          "voip"
+        ]
+      }
+    },
+    "android": {
+      "package": "id.siagaevent.personel",
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT",
+        "VIBRATE",
+        "INTERNET"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Live tracking tetap berjalan saat aplikasi di latar belakang selama Anda bertugas.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Kamera dipakai untuk scan QR titik, foto laporan, presensi, dan video call.",
+          "microphonePermission": "Mikrofon dipakai untuk telepon & video call.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Pilih foto untuk laporan kejadian dan chat."
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Kamera untuk video call.",
+          "microphonePermission": "Mikrofon untuk telepon & video call."
+        }
+      ],
+      "expo-secure-store",
+      "expo-font",
+      "expo-dev-client"
+    ],
+    "extra": {
+      "defaultServerUrl": "http://192.168.1.10:3000"
+    }
+  }
+}

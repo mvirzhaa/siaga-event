@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Buat Event — SiagaEvent</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .size-opt { border: 1px solid var(--line-strong); border-radius: 8px; padding: 14px; cursor: pointer; display: block; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text); transition: .15s; }
+    .size-opt input { display: none; }
+    .size-opt.sel { border-color: var(--neon); background: rgba(0,229,255,.12); box-shadow: var(--glow-lg); }
+    .size-opt .cost { font-family: var(--font-display); font-size: 1.4rem; font-weight: 800; color: #fff; text-shadow: var(--glow); }
+    .cover-prev { height: 170px; border-radius: 8px; background: rgba(0,229,255,.04) center/cover; border: 1px dashed var(--neon); text-transform: none; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
+    .doc-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; font-size: .84rem; }
+    .doc-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .summary { position: sticky; top: 80px; }
+  </style>
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head">
+    <div><h1 id="pageTitle">Buat Event Baru</h1><p>Lengkapi data event. Token akan terpotong sesuai ukuran event.</p></div>
+    <a class="btn ghost" href="/client/">← Kembali</a>
+  </div>
+
+  <form id="form" class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start">
+    <div class="stack">
+      <div class="card">
+        <h2>1. Informasi Event</h2>
+        <div class="field"><label class="req">Nama event</label><input name="name" required maxlength="200" placeholder="mis. Konser Musik Kampus 2026"></div>
+        <div class="field"><label>Deskripsi</label><textarea name="description" placeholder="Ringkasan acara, estimasi peserta, kebutuhan khusus..."></textarea></div>
+        <div class="grid g2">
+          <div class="field"><label class="req">Waktu mulai</label><input name="start_at" type="datetime-local" required></div>
+          <div class="field"><label class="req">Waktu selesai</label><input name="end_at" type="datetime-local" required></div>
+        </div>
+        <div class="field">
+          <label class="req">Jenis event</label>
+          <div class="row" style="flex-wrap:nowrap">
+            <select name="type_id" id="typeSel" required></select>
+            <button type="button" class="btn ghost" id="addType" title="Tambah jenis event">➕ Jenis</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Tempat Event</h2>
+        <p class="muted" style="margin-top:0">Geser peta hingga <b>pin di tengah</b> tepat di lokasi event — alamat akan muncul otomatis.</p>
+        <div class="picker" id="picker">
+          <div class="search"><input id="placeSearch" placeholder="🔍 Cari tempat / alamat..." autocomplete="off"><div class="search-results" id="results"></div></div>
+          <div id="pickMap" class="map"></div>
+          <div class="center-dot"></div>
+          <div class="center-pin">📍</div>
+          <div class="addr-box"><b>📌 Alamat titik tengah</b><div id="addrText" class="muted">Memuat alamat...</div>
+            <small id="coordText" class="muted"></small></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button type="button" class="btn ghost sm" id="myLoc">🎯 Gunakan lokasi saya</button>
+        </div>
+        <div class="field" style="margin-top:12px"><label class="req">Alamat (dapat disunting)</label>
+          <textarea name="address" id="address" required style="min-height:60px"></textarea></div>
+      </div>
+
+      <div class="card">
+        <h2>3. Rekrutmen & Presensi</h2>
+        <div class="grid g2">
+          <div class="field"><label>Buka lamaran personel</label>
+            <label style="text-transform:none;letter-spacing:0;font-weight:500;display:flex;gap:8px;align-items:center;color:var(--text)">
+              <input type="checkbox" name="open_recruitment" checked> Tampilkan di "Event Terdekat" aplikasi personel</label>
+            <div class="hint">Personel di sekitar lokasi dapat melamar dan mengajukan tarif harian.</div></div>
+          <div class="field"><label>Radius presensi (meter)</label><input type="number" name="attendance_radius_m" min="20" max="5000" value="200">
+            <div class="hint">Personel hanya bisa presensi masuk/keluar di aplikasi bila berada dalam radius ini dari titik event.</div></div>
+        </div>
+        <div class="field"><label>Catatan rekrutmen</label><input name="recruitment_note" maxlength="255" placeholder="mis. Butuh 10 security & 2 tenaga medis, briefing 1 jam sebelum acara"></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Ukuran Event</h2>
+        <div class="grid g3" id="sizes"></div>
+      </div>
+
+      <div class="card">
+        <h2>5. Foto & Dokumen</h2>
+        <div class="grid g2">
+          <div class="field">
+            <label>Foto event (cover)</label>
+            <label class="cover-prev" id="coverPrev" for="coverInput">📷 Klik untuk memilih foto</label>
+            <input type="file" id="coverInput" name="cover" accept="image/jpeg,image/png,image/webp" class="hidden">
+            <div class="hint">JPG/PNG/WebP, maks 15 MB</div>
+          </div>
+          <div class="field">
+            <label>Dokumen pendukung</label>
+            <input type="file" id="docInput" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.txt,.zip,.rar">
+            <div class="hint">Izin keramaian, rundown, layout venue, SOP, dll. Maks 20 file.</div>
+            <div id="existingDocs"></div>
+            <div id="docList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card summary">
+      <h3>Ringkasan Biaya</h3>
+      <div class="kv" style="grid-template-columns:1fr auto;margin:12px 0">
+        <dt>Saldo token</dt><dd id="sBal">-</dd>
+        <dt id="sCostLabel">Biaya ukuran</dt><dd id="sCost">-</dd>
+        <dt>Sisa setelah</dt><dd id="sAfter">-</dd>
+      </div>
+      <div id="sWarn" class="hidden badge red" style="display:block;padding:10px;border-radius:8px;font-size:.84rem;margin-bottom:12px">
+        Saldo tidak cukup. <a href="/client/kredit.html">Top up token →</a></div>
+      <button class="btn amber block" type="submit" id="submitBtn">✔ Buat Event</button>
+      <p class="muted" style="font-size:.78rem;margin-top:10px">Kecil = 20, Sedang = 50, Besar = 100 token (dapat berubah sesuai kebijakan admin). Menaikkan ukuran event nanti hanya membayar selisihnya.</p>
+    </div>
+  </form>
+</div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/mapkit.js"></script>
+<script>
+const { $, $$, api, esc, fmt, toast, modal, qs } = SE;
+const editId = qs('id');
+let meta, balance = 0, editing = null, map, docs = [];
+
+function renderSizes() {
+  const cur = $('input[name=size_code]:checked')?.value || (editing ? editing.size_code : 'kecil');
+  $('#sizes').innerHTML = meta.event_sizes.map((s) => `
+    <label class="size-opt ${s.code === cur ? 'sel' : ''}">
+      <input type="radio" name="size_code" value="${s.code}" ${s.code === cur ? 'checked' : ''}>
+      <div class="muted" style="font-weight:700">${esc(s.label)}</div>
+      <div class="cost">${s.token_cost} <small style="font-size:.8rem">token</small></div>
+      <small class="muted">${esc(s.description || '')}</small>
+    </label>`).join('');
+  $$('input[name=size_code]').forEach((r) => r.onchange = () => {
+    $$('.size-opt').forEach((x) => x.classList.toggle('sel', x.querySelector('input').checked));
+    summary();
+  });
+  summary();
+}
+
+function summary() {
+  const code = $('input[name=size_code]:checked')?.value;
+  const size = meta.event_sizes.find((s) => s.code === code);
+  let cost = size ? size.token_cost : 0;
+  if (editing) { cost = Math.max(0, cost - editing.token_cost); $('#sCostLabel').textContent = 'Selisih upgrade'; }
+  $('#sBal').textContent = fmt.num(balance) + ' token';
+  $('#sCost').textContent = '− ' + fmt.num(cost) + ' token';
+  $('#sAfter').textContent = fmt.num(balance - cost) + ' token';
+  const short = balance < cost;
+  $('#sWarn').classList.toggle('hidden', !short);
+  $('#submitBtn').disabled = short;
+}
+
+function renderTypes(selected) {
+  $('#typeSel').innerHTML = '<option value="">— pilih jenis —</option>' +
+    meta.event_types.map((t) => `<option value="${t.id}" ${t.id == selected ? 'selected' : ''}>${esc(t.icon)} ${esc(t.name)}</option>`).join('');
+}
+
+// ---------- Peta titik tengah ----------
+let geoTimer = null, addrTouched = false;
+function updateCenter() {
+  const c = map.getCenter();
+  $('#coordText').textContent = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;
+  $('#addrText').textContent = 'Mencari alamat...';
+  clearTimeout(geoTimer);
+  geoTimer = setTimeout(async () => {
+    try {
+      const r = await api(`/geo/reverse?lat=${c.lat}&lng=${c.lng}`);
+      const a = r.address || `Titik ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)} (alamat tidak ditemukan)`;
+      $('#addrText').textContent = a;
+      if (!addrTouched) $('#address').value = r.address || '';
+    } catch { $('#addrText').textContent = 'Gagal memuat alamat'; }
+  }, 500);
+}
+
+function initPicker(center, zoom) {
+  map = MK.baseMap('pickMap', { center, zoom });
+  map.on('movestart', () => $('#picker').classList.add('moving'));
+  map.on('moveend', () => { $('#picker').classList.remove('moving'); updateCenter(); });
+  updateCenter();
+
+  let st = null;
+  $('#placeSearch').oninput = (e) => {
+    clearTimeout(st);
+    const q = e.target.value.trim();
+    if (q.length < 3) { $('#results').innerHTML = ''; return; }
+    st = setTimeout(async () => {
+      const res = await api('/geo/search?q=' + encodeURIComponent(q));
+      $('#results').innerHTML = res.length ? res.map((r, i) => `<div data-i="${i}">${esc(r.name)}</div>`).join('') : '<div>Tidak ditemukan</div>';
+      $$('#results [data-i]').forEach((d) => d.onclick = () => {
+        const r = res[d.dataset.i]; addrTouched = false;
+        map.setView([r.lat, r.lng], 18); $('#results').innerHTML = ''; $('#placeSearch').value = '';
+      });
+    }, 450);
+  };
+  $('#myLoc').onclick = () => navigator.geolocation.getCurrentPosition(
+    (p) => { addrTouched = false; map.setView([p.coords.latitude, p.coords.longitude], 18); },
+    () => toast('Tidak dapat mengakses lokasi', 'err'), { enableHighAccuracy: true });
+}
+
+function renderDocs() {
+  $('#docList').innerHTML = docs.map((f, i) => `<div class="doc-row">📄 <span>${esc(f.name)}</span><small class="muted">${(f.size / 1024).toFixed(0)} KB</small>
+    <button type="button" class="icon-btn" data-rm="${i}">✕</button></div>`).join('');
+  $$('[data-rm]').forEach((b) => b.onclick = () => { docs.splice(+b.dataset.rm, 1); renderDocs(); });
+}
+
+function renderExistingDocs() {
+  $('#existingDocs').innerHTML = (editing.documents || []).map((d) => `<div class="doc-row">📎 <span><a href="${esc(d.file_path)}" target="_blank">${esc(d.original_name)}</a></span>
+    <button type="button" class="icon-btn" data-del="${d.id}" title="Hapus">🗑️</button></div>`).join('');
+  $$('[data-del]').forEach((b) => b.onclick = async () => {
+    if (!(await SE.confirmDialog('Hapus dokumen ini?'))) return;
+    await api(`/events/${editing.id}/documents/${b.dataset.del}`, { method: 'DELETE' });
+    editing.documents = editing.documents.filter((d) => d.id != b.dataset.del); renderExistingDocs();
+  });
+}
+
+(async () => {
+  const user = await SE.initLayout({ roles: ['client'], title: editId ? 'Edit Event' : 'Buat Event' });
+  balance = user.credit_balance;
+  meta = await api('/meta');
+  MK.setMeta(meta);
+
+  let center = [-6.5953, 106.7998], zoom = 15;
+  if (editId) {
+    editing = await api('/events/' + editId);
+    $('#pageTitle').textContent = 'Edit Event';
+    $('#submitBtn').textContent = '💾 Simpan Perubahan';
+    const f = $('#form');
+    f.name.value = editing.name; f.description.value = editing.description || '';
+    f.start_at.value = fmt.local(editing.start_at); f.end_at.value = fmt.local(editing.end_at);
+    $('#address').value = editing.address || ''; addrTouched = true;
+    f.open_recruitment.checked = editing.open_recruitment; f.attendance_radius_m.value = editing.attendance_radius_m;
+    f.recruitment_note.value = editing.recruitment_note || '';
+    if (editing.cover_photo) { $('#coverPrev').style.backgroundImage = `url('${editing.cover_photo}')`; $('#coverPrev').textContent = ''; }
+    center = [editing.lat, editing.lng]; zoom = 18;
+    renderExistingDocs();
+  } else {
+    const s = new Date(); s.setDate(s.getDate() + 7); s.setHours(8, 0, 0, 0);
+    const e = new Date(s); e.setHours(17);
+    $('#form').start_at.value = fmt.local(s); $('#form').end_at.value = fmt.local(e);
+  }
+  renderTypes(editing && editing.type_id);
+  renderSizes();
+  initPicker(center, zoom);
+  $('#address').oninput = () => { addrTouched = true; };
+
+  $('#addType').onclick = () => modal({ title: 'Tambah Jenis Event',
+    body: `<div class="grid" style="grid-template-columns:90px 1fr"><div class="field"><label>Ikon</label><input id="tIcon" value="📌" maxlength="4"></div>
+           <div class="field"><label>Nama jenis</label><input id="tName" placeholder="mis. Bazar UMKM"></div></div>`,
+    foot: [{ label: 'Batal', cls: 'ghost' }, { label: 'Simpan', cls: 'amber', onClick: async ({ el }) => {
+      const t = await api('/meta/event-types', { body: { name: $('#tName', el).value, icon: $('#tIcon', el).value } });
+      if (!meta.event_types.find((x) => x.id === t.id)) meta.event_types.push(t);
+      renderTypes(t.id); toast('Jenis event ditambahkan', 'ok');
+    } }] });
+
+  $('#coverInput').onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    $('#coverPrev').style.backgroundImage = `url('${URL.createObjectURL(f)}')`; $('#coverPrev').textContent = '';
+  };
+  $('#docInput').onchange = (e) => { docs.push(...e.target.files); e.target.value = ''; renderDocs(); };
+
+  $('#form').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, c = map.getCenter();
+    if (new Date(f.end_at.value) <= new Date(f.start_at.value)) return toast('Waktu selesai harus setelah waktu mulai', 'err');
+    const fd = new FormData();
+    ['name', 'description', 'type_id', 'address', 'attendance_radius_m', 'recruitment_note'].forEach((k) => fd.append(k, f[k].value));
+    fd.append('open_recruitment', f.open_recruitment.checked);
+    fd.append('start_at', new Date(f.start_at.value).toISOString());
+    fd.append('end_at', new Date(f.end_at.value).toISOString());
+    fd.append('size_code', $('input[name=size_code]:checked').value);
+    fd.append('lat', c.lat); fd.append('lng', c.lng);
+    if ($('#coverInput').files[0]) fd.append('cover', $('#coverInput').files[0]);
+    docs.forEach((d) => fd.append('documents', d));
+    $('#submitBtn').disabled = true;
+    try {
+      const ev = await api(editing ? '/events/' + editing.id : '/events', { method: editing ? 'PUT' : 'POST', form: fd });
+      toast(editing ? 'Event diperbarui' : 'Event berhasil dibuat! Token terpotong.', 'ok');
+      setTimeout(() => location.href = '/client/event.html?id=' + ev.id, 600);
+    } catch (err) {
+      toast(err.message, 'err');
+      $('#submitBtn').disabled = false;
+    }
+  };
+})();
+</script>
+</body>
+</html>

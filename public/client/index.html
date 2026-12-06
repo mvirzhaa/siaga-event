@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Event Saya — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head">
+    <div><h1>Event Saya</h1><p>Kelola keamanan semua event yang Anda selenggarakan.</p></div>
+    <a class="btn amber" href="/client/buat-event.html">➕ Buat Event Baru</a>
+  </div>
+  <div class="row between" style="margin-bottom:16px">
+    <div class="cat-filter" id="filters">
+      <button class="active" data-f="all">Semua</button>
+      <button data-f="Akan datang">Akan datang</button>
+      <button data-f="Berlangsung">Berlangsung</button>
+      <button data-f="selesai">Selesai / Lewat</button>
+      <button data-f="Dibatalkan">Dibatalkan</button>
+    </div>
+    <input id="search" placeholder="🔍 Cari event..." style="max-width:260px">
+  </div>
+  <div class="cards" id="list"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+const { $, $$, api, esc, fmt, eventPhase } = SE;
+let events = [], filter = 'all';
+
+function render() {
+  const q = $('#search').value.toLowerCase();
+  const list = events.filter((e) => {
+    const ph = eventPhase(e).label;
+    if (filter === 'selesai' && !['Selesai', 'Lewat jadwal'].includes(ph)) return false;
+    if (!['all', 'selesai'].includes(filter) && ph !== filter) return false;
+    return !q || e.name.toLowerCase().includes(q) || (e.address || '').toLowerCase().includes(q);
+  });
+  if (!events.length) {
+    $('#list').innerHTML = `<div class="card empty" style="grid-column:1/-1"><div class="big">🗓️</div>
+      <h3>Belum ada event</h3><p>Buat event pertama Anda untuk mulai menyusun peta pengamanan.</p>
+      <a class="btn amber" href="/client/buat-event.html">➕ Buat Event</a></div>`;
+    return;
+  }
+  $('#list').innerHTML = list.map((e) => {
+    const ph = eventPhase(e);
+    return `<div class="card ev-card">
+      <div class="ev-cover" style="${e.cover_photo ? `background-image:url('${esc(e.cover_photo)}')` : ''}">
+        ${e.cover_photo ? '' : `<div class="ph">${esc(e.type_icon || '📌')}</div>`}
+        <div class="badges"><span class="badge ${ph.cls}">${ph.label}</span><span class="badge dark">${esc(e.size_label)}</span></div>
+      </div>
+      <div class="ev-body">
+        <small class="muted">${esc(e.type_icon || '')} ${esc(e.type_name || '-')}</small>
+        <h3 style="margin:0">${esc(e.name)}</h3>
+        <div class="ev-meta">🕒 <span>${fmt.dt(e.start_at)} – ${fmt.dt(e.end_at)}</span></div>
+        <div class="ev-meta">📍 <span>${esc(e.address || `${e.lat.toFixed(5)}, ${e.lng.toFixed(5)}`)}</span></div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <span class="chip">🗺️ ${e.feature_count} objek peta</span>
+          <span class="chip">👮 ${e.personnel_count} personel</span>
+          ${e.pending_count ? `<span class="chip">⏳ ${e.pending_count} menunggu</span>` : ''}
+        </div>
+        <div class="ev-foot">
+          <a class="btn sm block" href="/client/event.html?id=${e.id}">Kelola Event →</a>
+        </div>
+      </div></div>`;
+  }).join('') || '<div class="empty" style="grid-column:1/-1">Tidak ada event pada filter ini.</div>';
+}
+
+(async () => {
+  await SE.initLayout({ roles: ['client'], title: 'Event Saya' });
+  events = await api('/events');
+  render();
+  $$('#filters button').forEach((b) => b.onclick = () => {
+    filter = b.dataset.f; $$('#filters button').forEach((x) => x.classList.toggle('active', x === b)); render();
+  });
+  $('#search').oninput = render;
+})();
+</script>
+</body>
+</html>

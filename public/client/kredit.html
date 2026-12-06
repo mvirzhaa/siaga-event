@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kredit & Top Up — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .bal-card { background: radial-gradient(circle at 80% 0, rgba(0,229,255,.25), transparent 60%), #030a12; }
+    .bal-card .big { font-family: var(--font-display); font-size: 2.3rem; font-weight: 800; color: #fff; text-shadow: var(--glow-lg); }
+    .pkg { text-align: center; cursor: pointer; transition: .15s; }
+    .pkg:hover { border-color: var(--neon); box-shadow: var(--glow-lg); transform: translateY(-2px); }
+    .pkg .tk { font-family: var(--font-display); font-size: 1.8rem; font-weight: 800; color: #fff; text-shadow: var(--glow); }
+    .pkg .bonus { color: var(--green); font-weight: 700; font-size: .82rem; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Kredit & Top Up</h1><p>Token dipakai setiap kali membuat event, sesuai ukurannya.</p></div></div>
+
+  <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start">
+    <div class="stack">
+      <div class="card bal-card">
+        <div style="opacity:.75">Saldo token Anda</div>
+        <div class="big">🪙 <span id="bal">-</span></div>
+        <div style="opacity:.75;font-size:.85rem" id="eqEvents"></div>
+      </div>
+      <div class="card">
+        <h3>Biaya per Event</h3>
+        <div id="sizeCost"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Pilih Paket Top Up</h2>
+      <div class="grid g3" id="pkgs"></div>
+      <div class="row" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <b>Jumlah custom:</b>
+        <input type="number" id="customTk" min="10" step="10" placeholder="mis. 120" style="max-width:140px"> token
+        <span class="muted" id="customPrice"></span>
+        <button class="btn" id="customBtn">Top Up</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px;align-items:start">
+    <div class="card"><h2>Riwayat Top Up</h2>
+      <div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Tanggal</th><th>Token</th><th>Nominal</th><th>Status</th></tr></thead>
+      <tbody id="topups"></tbody></table></div></div>
+    <div class="card"><h2>Mutasi Token</h2>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Tanggal</th><th>Keterangan</th><th style="text-align:right">Jumlah</th><th style="text-align:right">Saldo</th></tr></thead>
+      <tbody id="txs"></tbody></table></div></div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+const { $, $$, api, esc, fmt, toast, modal } = SE;
+let data;
+const METHODS = { transfer_bank: '🏦 Transfer Bank', virtual_account: '🔢 Virtual Account', qris: '📱 QRIS', ewallet: '👛 E-Wallet' };
+const ST = { pending: ['amber', 'Menunggu verifikasi'], paid: ['green', 'Berhasil'], rejected: ['red', 'Ditolak'] };
+
+async function load() {
+  data = await api('/credits');
+  $('#bal').textContent = fmt.num(data.balance);
+  const small = data.event_sizes[0];
+  $('#eqEvents').textContent = small ? `≈ ${Math.floor(data.balance / small.token_cost)} event ${small.label.toLowerCase()}` : '';
+  $('#sizeCost').innerHTML = data.event_sizes.map((s) => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <div><b>Event ${esc(s.label)}</b><br><small class="muted">${esc(s.description || '')}</small></div><b>${s.token_cost} token</b></div>`).join('');
+  $('#pkgs').innerHTML = data.packages.map((p) => `<div class="card pkg" data-pkg="${p.id}">
+    <div class="muted" style="font-weight:700">${esc(p.name)}</div>
+    <div class="tk">${fmt.num(p.tokens)}</div><div class="bonus">${p.bonus ? '+ bonus ' + p.bonus + ' token' : ''}</div>
+    <div style="margin-top:6px;font-weight:700">${fmt.rp(p.price)}</div></div>`).join('');
+  $$('[data-pkg]').forEach((c) => c.onclick = () => openTopup(data.packages.find((p) => p.id === +c.dataset.pkg)));
+  $('#topups').innerHTML = data.topups.map((t) => `<tr><td>${t.id}</td><td>${fmt.dt(t.created_at)}<br><small class="muted">${METHODS[t.method] || t.method}</small></td>
+    <td><b>${fmt.num(t.tokens)}</b></td><td>${fmt.rp(t.price)}</td>
+    <td><span class="badge ${ST[t.status][0]}">${ST[t.status][1]}</span>${t.admin_note ? `<br><small class="muted">${esc(t.admin_note)}</small>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">Belum ada top up</td></tr>';
+  $('#txs').innerHTML = data.transactions.map((t) => `<tr><td>${fmt.dt(t.created_at)}</td><td>${esc(t.description || t.type)}</td>
+    <td style="text-align:right;font-weight:700;color:${t.amount < 0 ? 'var(--red)' : 'var(--green)'}">${t.amount > 0 ? '+' : ''}${fmt.num(t.amount)}</td>
+    <td style="text-align:right">${fmt.num(t.balance_after)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Belum ada mutasi</td></tr>';
+}
+
+function openTopup(pkg, customTokens) {
+  const tokens = pkg ? pkg.tokens + pkg.bonus : customTokens;
+  const price = pkg ? pkg.price : customTokens * data.token_price;
+  const pi = data.payment_info || {};
+  const m = modal({ title: 'Top Up ' + fmt.num(tokens) + ' token', body: `
+    <div class="card" style="margin-bottom:14px">
+      <div class="row between"><span>Total pembayaran</span><b style="font-size:1.3rem">${fmt.rp(price)}</b></div></div>
+    <div class="field"><label>Metode pembayaran</label><select id="tMethod">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div id="payInfo" class="demo-acc" style="margin-bottom:14px"></div>
+    <div class="field"><label>Bukti pembayaran ${data.auto_approve ? '(opsional)' : ''}</label><input type="file" id="tProof" accept="image/*,.pdf">
+      <div class="hint">${data.auto_approve ? 'Mode demo: token langsung masuk.' : 'Admin akan memverifikasi lalu token masuk ke saldo Anda.'}</div></div>
+    <div class="field"><label>Catatan</label><input id="tNote" placeholder="mis. transfer dari rekening a.n. ..."></div>`,
+  foot: [{ label: 'Batal', cls: 'ghost' }, { label: 'Ajukan Top Up', cls: 'amber', onClick: async ({ el }) => {
+    const fd = new FormData();
+    if (pkg) fd.append('package_id', pkg.id); else fd.append('tokens', customTokens);
+    fd.append('method', $('#tMethod', el).value);
+    fd.append('note', $('#tNote', el).value);
+    if ($('#tProof', el).files[0]) fd.append('proof', $('#tProof', el).files[0]);
+    const t = await api('/credits/topup', { form: fd });
+    toast(t.status === 'paid' ? 'Top up berhasil, token masuk!' : 'Top up diajukan. Menunggu verifikasi admin.', 'ok');
+    await load(); SE.refreshCredit();
+  } }] });
+  const info = () => {
+    const k = $('#tMethod', m.el).value;
+    $('#payInfo', m.el).innerHTML = {
+      transfer_bank: `Transfer ke <b>${esc(pi.bank || '-')}</b><br>No. rek: <code>${esc(pi.account_no || '-')}</code><br>a.n. ${esc(pi.account_name || '-')}`,
+      virtual_account: `Nomor VA akan dikirim setelah pengajuan (integrasi payment gateway).`,
+      qris: esc(pi.qris_note || 'Scan QRIS'),
+      ewallet: esc(pi.ewallet || '-'),
+    }[k];
+  };
+  $('#tMethod', m.el).onchange = info; info();
+}
+
+(async () => {
+  await SE.initLayout({ roles: ['client'], title: 'Kredit & Top Up' });
+  await load();
+  $('#customTk').oninput = (e) => { const n = +e.target.value; $('#customPrice').textContent = n ? '= ' + fmt.rp(n * data.token_price) : ''; };
+  $('#customBtn').onclick = () => {
+    const n = parseInt($('#customTk').value, 10);
+    if (!(n >= 10)) return toast('Minimal 10 token', 'err');
+    openTopup(null, n);
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profil Akun — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Profil Akun</h1><p>Kelola data akun dan password Anda.</p></div></div>
+  <div class="grid g2" style="align-items:start">
+    <form class="card" id="profileForm">
+      <h2>Data Akun</h2>
+      <div class="field"><label>Email</label><input id="email" disabled></div>
+      <div class="field"><label class="req">Nama</label><input name="name" required></div>
+      <div class="field"><label>No. HP</label><input name="phone"></div>
+      <div class="field" id="orgField"><label>Organisasi / EO</label><input name="organization"></div>
+      <button class="btn amber">Simpan</button>
+    </form>
+    <form class="card" id="pwForm">
+      <h2>Ganti Password</h2>
+      <div class="field"><label>Password lama</label><input type="password" name="old_password" required></div>
+      <div class="field"><label>Password baru</label><input type="password" name="new_password" minlength="6" required></div>
+      <button class="btn">Ganti Password</button>
+    </form>
+  </div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, api, toast } = SE;
+  const u = await SE.initLayout({ title: 'Profil Akun' });
+  const f = $('#profileForm');
+  $('#email').value = u.email; f.name.value = u.name; f.phone.value = u.phone || ''; f.organization.value = u.organization || '';
+  if (u.role !== 'client') $('#orgField').classList.add('hidden');
+  f.onsubmit = async (e) => { e.preventDefault();
+    try { await api('/auth/me', { method: 'PUT', body: Object.fromEntries(new FormData(f)) }); toast('Tersimpan', 'ok'); } catch (err) { toast(err.message, 'err'); } };
+  $('#pwForm').onsubmit = async (e) => { e.preventDefault();
+    try { await api('/auth/me/password', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) }); toast('Password diganti', 'ok'); e.target.reset(); }
+    catch (err) { toast(err.message, 'err'); } };
+})();
+</script>
+</body>
+</html>
