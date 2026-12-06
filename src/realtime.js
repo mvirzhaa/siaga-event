@@ -6,8 +6,9 @@ const calls = require('./calls');
 
 let io = null;
 
-function init(httpServer) {
-  io = new Server(httpServer, { cors: { origin: true, credentials: true } });
+function init(httpServer, basePath = '') {
+  const socketPath = (basePath ? basePath.replace(/\/+$/, '') : '') + '/socket.io';
+  io = new Server(httpServer, { path: socketPath, cors: { origin: true, credentials: true } });
 
   io.use((socket, next) => {
     let token = socket.handshake.auth && socket.handshake.auth.token;

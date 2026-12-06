@@ -45,7 +45,7 @@
       const p = await api('/admin/personnel/' + b.dataset.d);
       const c = meta.personnel_categories.find((x) => x.code === p.category);
       PV.open({ ...p, category_name: c.name, category_icon: c.icon, category_color: c.color }, meta.score_axes,
-        { foot: [{ label: 'Tutup', cls: 'ghost' }, { label: 'Edit', cls: 'amber', onClick: () => { location.href = '/admin/personel-form.html?id=' + p.id; } }] });
+        { foot: [{ label: 'Tutup', cls: 'ghost' }, { label: 'Edit', cls: 'amber', onClick: () => { location.href = SE.url('/admin/personel-form.html?id=' + p.id); } }] });
     });
     $$('[data-x]').forEach((b) => b.onclick = async () => {
       if (!(await confirmDialog('Hapus personel ini beserta akunnya? Riwayat tugasnya ikut terhapus.'))) return;

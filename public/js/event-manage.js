@@ -2,7 +2,7 @@
 (async () => {
   const { $, $$, api, esc, fmt, toast, modal, confirmDialog, qs, eventPhase } = SE;
   const eventId = qs('id');
-  if (!eventId) { location.href = '/client/'; return; }
+  if (!eventId) { location.href = SE.url('/client/'); return; }
 
   const user = await SE.initLayout({ roles: ['client', 'admin'], title: 'Kelola Event', full: true });
   const isOwner = user.role === 'client';
@@ -744,7 +744,7 @@
       <h4>Riwayat scan</h4>
       <div class="table-wrap"><table class="table"><tbody>${scans.filter((x) => x.feature_id === f.id).slice(0, 20).map((x) =>
         `<tr><td>${fmt.dt(x.scanned_at)}</td><td>#${x.personnel_id} ${esc(x.personnel_name)}</td><td>${x.distance_m != null ? x.distance_m + ' m' : '-'}</td></tr>`).join('') || '<tr><td class="muted">Belum ada scan</td></tr>'}</tbody></table></div>`,
-    foot: [{ label: 'Tutup', cls: 'ghost' }, { label: '🖨️ Cetak QR', cls: 'amber', onClick: () => { window.open(`/api/events/${eventId}/qr-print?fid=${f.id}`, '_blank'); } }] });
+    foot: [{ label: 'Tutup', cls: 'ghost' }, { label: '🖨️ Cetak QR', cls: 'amber', onClick: () => { window.open(SE.url(`/api/events/${eventId}/qr-print?fid=${f.id}`), '_blank'); } }] });
   }
 
   // =====================================================================

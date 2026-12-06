@@ -3,16 +3,19 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+  const BASE = (window.__BASE__ || '').replace(/\/+$/, '');
+  const url = (p) => (typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') && (!BASE || (p !== BASE && !p.startsWith(BASE + '/')))) ? BASE + p : p;
+
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   async function api(path, opts = {}) {
     const init = { method: opts.method || (opts.body || opts.form ? 'POST' : 'GET'), credentials: 'same-origin', headers: {} };
     if (opts.form) init.body = opts.form;
     else if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
-    const res = await fetch('/api' + path, init);
+    const res = await fetch(url('/api' + path), init);
     let data = null;
     try { data = await res.json(); } catch { /* bukan JSON */ }
-    if (res.status === 401 && !opts.noRedirect) { location.href = '/?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('Sesi berakhir'); }
+    if (res.status === 401 && !opts.noRedirect) { location.href = url('/?next=' + encodeURIComponent(location.pathname + location.search)); throw new Error('Sesi berakhir'); }
     if (!res.ok) { const e = new Error((data && data.error) || `Gagal (${res.status})`); e.data = data; e.status = res.status; throw e; }
     return data;
   }
@@ -116,10 +119,11 @@
 
   async function initLayout({ roles, title = '', full = false }) {
     const user = await api('/auth/me');
-    if (roles && !roles.includes(user.role)) { location.href = HOME[user.role]; throw new Error('redirect'); }
+    if (roles && !roles.includes(user.role)) { location.href = url(HOME[user.role]); throw new Error('redirect'); }
     state.user = user;
     const page = $('#page');
-    const path = location.pathname.replace(/index\.html$/, '');
+    const rawPath = location.pathname.replace(/index\.html$/, '');
+    const path = BASE && rawPath.startsWith(BASE) ? (rawPath.slice(BASE.length) || '/') : rawPath;
 
     const shell = document.createElement('div');
     shell.className = 'app';
@@ -127,7 +131,7 @@
       <aside class="sidebar" id="sidebar">
         <div class="brand"><div class="brand-logo">🛡️</div><div>SiagaEvent<small>Event Security Platform</small></div></div>
         <nav class="nav">${NAV[user.role].map(([label, items]) => `<div class="nav-label">${label}</div>` + items.map(([ic, t, href]) =>
-          `<a href="${href}" class="${path === href || path === href.replace('.html', '') ? 'active' : ''}"><span class="ic">${ic}</span>${t}</a>`).join('')).join('')}</nav>
+          `<a href="${url(href)}" class="${path === href || path === href.replace('.html', '') ? 'active' : ''}"><span class="ic">${ic}</span>${t}</a>`).join('')).join('')}</nav>
         <div class="grow"></div>
         <div class="side-user"><div class="av">${esc(user.name[0] || '?')}</div>
           <div style="min-width:0"><b>${esc(user.name)}</b><small>${{ client: 'Client', admin: 'Administrator', personnel: 'Personel' }[user.role]}</small></div>
@@ -137,7 +141,7 @@
         <header class="topbar">
           <button class="btn ghost sm menu-toggle" id="menuBtn">☰</button>
           <div class="title">${esc(title)}</div><div class="spacer"></div>
-          ${user.role === 'client' ? `<a class="credit-pill" href="/client/kredit.html" id="creditPill">🪙 <span>${fmt.num(user.credit_balance)}</span> token</a>` : ''}
+          ${user.role === 'client' ? `<a class="credit-pill" href="${url('/client/kredit.html')}" id="creditPill">🪙 <span>${fmt.num(user.credit_balance)}</span> token</a>` : ''}
           <button class="bell" id="bellBtn" title="Notifikasi">🔔<span class="dot ${user.unread_notifications ? '' : 'hidden'}">${user.unread_notifications}</span></button>
         </header>
         <div class="content ${full ? 'full' : ''}"></div>
@@ -147,14 +151,14 @@
     page.classList.remove('hidden');
     if (full) { shell.classList.add('full-h'); page.style.flex = '1'; page.style.minHeight = '0'; page.style.display = 'flex'; page.style.flexDirection = 'column'; page.style.minWidth = '0'; }
 
-    $('#logoutBtn').onclick = async () => { await api('/auth/logout', { method: 'POST' }); location.href = '/'; };
+    $('#logoutBtn').onclick = async () => { await api('/auth/logout', { method: 'POST' }); location.href = url('/'); };
     $('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
     $('#bellBtn').onclick = toggleNotif;
 
     connectSocket();
     // chat & panggilan internet untuk client dan personel
     if (['client', 'personnel'].includes(user.role) && !window.Comms) {
-      await new Promise((ok) => { const sc = document.createElement('script'); sc.src = '/js/comms.js'; sc.onload = ok; sc.onerror = ok; document.head.appendChild(sc); });
+      await new Promise((ok) => { const sc = document.createElement('script'); sc.src = url('/js/comms.js'); sc.onload = ok; sc.onerror = ok; document.head.appendChild(sc); });
     }
     return user;
   }
@@ -182,7 +186,7 @@
     $('#readAll', panel).onclick = async () => { await api('/notifications/read-all', { method: 'POST' }); setBadge(0); panel.remove(); };
     $$('.item', panel).forEach((it) => it.onclick = async () => {
       await api(`/notifications/${it.dataset.id}/read`, { method: 'POST' });
-      if (it.dataset.link) location.href = it.dataset.link; else panel.remove();
+      if (it.dataset.link) location.href = url(it.dataset.link); else panel.remove();
     });
     setTimeout(() => document.addEventListener('click', function h(e) {
       if (!panel.contains(e.target) && e.target.id !== 'bellBtn') { panel.remove(); document.removeEventListener('click', h); }
@@ -198,7 +202,7 @@
 
   function connectSocket() {
     if (!window.io) return null;
-    socket = window.io({ withCredentials: true });
+    socket = window.io({ path: BASE + '/socket.io', withCredentials: true });
     socket.on('notification', (n) => {
       toast('🔔 ' + n.title + (n.body ? ' — ' + n.body : ''));
       const dot = $('#bellBtn .dot');
@@ -213,5 +217,20 @@
   function initials(name) { return String(name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase(); }
   const qs = (k) => new URLSearchParams(location.search).get(k);
 
-  window.SE = { $, $$, esc, api, fmt, toast, modal, confirmDialog, initLayout, refreshCredit, getSocket, eventPhase, initials, qs, state };
+  if (BASE) {
+    const fixAttrs = (root) => {
+      if (!root || root.nodeType !== 1) return;
+      for (const [sel, attr] of [['a[href^="/"]', 'href'], ['img[src^="/"]', 'src'], ['video[src^="/"]', 'src'], ['source[src^="/"]', 'src'], ['iframe[src^="/"]', 'src']]) {
+        const list = root.matches && root.matches(sel) ? [root] : [];
+        if (root.querySelectorAll) list.push(...root.querySelectorAll(sel));
+        for (const el of list) {
+          const v = el.getAttribute(attr);
+          if (v && v.startsWith('/') && !v.startsWith('//') && v !== BASE && !v.startsWith(BASE + '/')) el.setAttribute(attr, BASE + v);
+        }
+      }
+    };
+    new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach(fixAttrs))).observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  window.SE = { $, $$, esc, api, url, fmt, toast, modal, confirmDialog, initLayout, refreshCredit, getSocket, eventPhase, initials, qs, state };
 })();

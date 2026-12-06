@@ -277,7 +277,7 @@ function renderExistingDocs() {
     try {
       const ev = await api(editing ? '/events/' + editing.id : '/events', { method: editing ? 'PUT' : 'POST', form: fd });
       toast(editing ? 'Event diperbarui' : 'Event berhasil dibuat! Token terpotong.', 'ok');
-      setTimeout(() => location.href = '/client/event.html?id=' + ev.id, 600);
+      setTimeout(() => location.href = SE.url('/client/event.html?id=' + ev.id), 600);
     } catch (err) {
       toast(err.message, 'err');
       $('#submitBtn').disabled = false;

@@ -185,7 +185,7 @@
     try {
       await api(id ? '/admin/personnel/' + id : '/admin/personnel', { method: id ? 'PUT' : 'POST', form: fd });
       toast('Data personel tersimpan', 'ok');
-      setTimeout(() => location.href = '/admin/personel.html', 500);
+      setTimeout(() => location.href = SE.url('/admin/personel.html'), 500);
     } catch (err) { toast(err.message, 'err'); $('#saveBtn').disabled = false; }
   };
 })();

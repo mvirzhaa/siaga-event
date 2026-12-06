@@ -66,7 +66,7 @@
   const safeNext = () => { const n = qs('next') || ''; return n.startsWith('/') && !n.startsWith('//') ? n : null; };
 
   // sudah login? langsung arahkan
-  api('/auth/me', { noRedirect: true }).then((u) => { location.href = safeNext() || HOME[u.role]; }).catch(() => {});
+  api('/auth/me', { noRedirect: true }).then((u) => { location.href = SE.url(safeNext() || HOME[u.role]); }).catch(() => {});
 
   $$('.tabs button').forEach((b) => b.onclick = () => {
     $$('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
@@ -80,7 +80,7 @@
     try {
       const data = Object.fromEntries(new FormData(form));
       const r = await api(path, { body: data, noRedirect: true });
-      location.href = safeNext() || HOME[r.user.role];
+      location.href = SE.url(safeNext() || HOME[r.user.role]);
     } catch (e) { toast(e.message, 'err'); }
     finally { btn.disabled = false; }
   }
