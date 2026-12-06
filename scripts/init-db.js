@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
+const { ensureDatabase } = require('./ensure-db');
 const { generateDemoTracks } = require('./demo-tracks');
 
 const RESET = process.argv.includes('--reset');
@@ -120,6 +121,7 @@ function avatarSVG(name, color, female) {
 }
 
 async function run() {
+  await ensureDatabase();
   const db = await pool.connect();
   try {
     if (RESET) {
