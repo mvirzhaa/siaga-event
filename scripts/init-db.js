@@ -10,6 +10,7 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('../src/db');
 const { ensureDatabase } = require('./ensure-db');
 const { generateDemoTracks } = require('./demo-tracks');
+const { seedDemoPersonnel } = require('./demo-personnel');
 
 const RESET = process.argv.includes('--reset');
 const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'personnel');
@@ -363,6 +364,10 @@ async function run() {
     await hire(ev3.rows[0].id, personnelIds.security[0], 'accepted', null,
       { rating: 5, comment: 'Sigap dan komunikatif, pengamanan berjalan lancar.', cert: 'SE/2026/00001/DEMO01' });
     await hire(ev3.rows[0].id, personnelIds.security[4], 'accepted', null, { rating: 3, comment: 'Cukup baik.' });
+
+    // ---- Data demo lengkap untuk 1 personel (security01): presensi, scan QR, laporan, chat, tawar-menawar, dll ----
+    const demo = await seedDemoPersonnel(db);
+    console.log(`✓ Data demo lengkap security01: ${demo.tracks} titik tracking, ${demo.scans} scan QR, laporan, panic, tugas, chat, tawar-menawar`);
 
     // ---- Voucher demo (event gratis) ----
     const adminRow = await db.query(`SELECT id FROM users WHERE role='admin' LIMIT 1`);

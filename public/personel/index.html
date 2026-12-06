@@ -30,7 +30,7 @@ let hires = [], tab = 'pending', meta;
 
 function card(h) {
   const ph = eventPhase({ status: h.event_status, start_at: h.start_at, end_at: h.end_at });
-  const st = { pending: ['amber', 'Menunggu jawaban Anda'], accepted: ['green', 'Diterima'], rejected: ['red', 'Ditolak'], cancelled: ['', 'Dibatalkan client'] }[h.status];
+  const st = { pending: h.turn === 'personnel' ? ['amber', 'Menunggu jawaban Anda'] : ['blue', 'Menunggu jawaban client'], accepted: ['green', 'Diterima'], rejected: ['red', 'Ditolak'], cancelled: ['', 'Dibatalkan client'] }[h.status];
   return `<div class="card ev-card">
     <div class="ev-cover" style="${h.cover_photo ? `background-image:url('${esc(h.cover_photo)}')` : ''}">
       ${h.cover_photo ? '' : `<div class="ph">${esc(h.type_icon || '📌')}</div>`}
@@ -43,7 +43,7 @@ function card(h) {
       <div class="ev-meta">📍 <span>${esc(h.address || '-')}</span></div>
       ${h.post_name ? `<div class="ev-meta">🛡️ <span>Pos: <b>${esc(h.post_name)}</b></span></div>` : ''}
       <div class="ev-meta">💰 <span>${h.status === 'accepted' ? `Tarif disepakati <b>${fmt.rp(h.agreed_rate)}</b>/hari` : `Tawaran <b>${fmt.rp(h.offered_rate)}</b>/hari`}
-        ${h.status === 'pending' ? (h.turn === 'personnel' ? ' <span class="badge amber">Giliran Anda</span>' : ' <span class="badge blue">Menunggu client</span>') : ''}</span></div>
+</span></div>
       ${h.rating ? `<div class="ev-meta">⭐ <span class="stars">${'★'.repeat(h.rating)}${'☆'.repeat(5 - h.rating)}</span></div>` : ''}
       <div class="ev-foot">
         <button class="btn sm ghost block" data-open="${h.id}">Lihat Detail Event</button>
@@ -148,7 +148,7 @@ async function load() {
   $('#hello').innerHTML = `<div class="row" style="gap:14px"><img src="${esc(prof.photo)}" class="p-photo">
     <div style="flex:1"><h2 style="margin:0">Halo, ${esc(prof.full_name)} 👋</h2>
     <span class="badge" style="background:${esc(prof.category_color)};color:#fff">${esc(prof.category_icon)} ${esc(prof.category_name)}</span>
-    <small class="muted"> · ${prof.stats.accepted || 0} tugas diterima · ${prof.stats.pending || 0} menunggu jawaban</small></div>
+    <small class="muted"> · ${prof.stats.accepted || 0} tugas diterima · ${prof.stats.pending || 0} tawaran/lamaran berjalan</small></div>
     <a class="btn ghost" href="/personel/profil.html">Profil Saya</a></div>`;
   $$('#tabs button').forEach((b) => b.onclick = () => { tab = b.dataset.t; $$('#tabs button').forEach((x) => x.classList.toggle('active', x === b)); render(); });
   await load();

@@ -38,6 +38,36 @@ Voucher demo: `DEMO-GRATIS` (semua ukuran, 5× pakai) dan `DEMO-BESAR` (khusus u
 
 Data demo: 3 event — *Konser Amal* (akan datang), *Festival Kuliner* (**sedang berlangsung**, `security01` on duty → cocok untuk mencoba mode on-duty di HP), *Tabligh Akbar* (selesai, sudah dirating + sertifikat).
 
+### Data demo lengkap satu personel + live tracking
+
+Semua fitur bisa dicoba dari satu akun: **`security01@siagaevent.id` / `personel123`** (Dedi Permana) bersama client demo.
+
+| Yang tersedia | Di mana melihatnya |
+|---|---|
+| Event **Festival Kuliner** sedang berlangsung, live tracking aktif, jejak GPS (1 titik / ±5 m) | Client → Kelola Event → Peta Operasi / Putar Ulang Rute; Admin → Monitoring Live; Mobile → mode On Duty |
+| Presensi masuk hari ini (belum keluar) + 2 hari presensi lengkap | Client → tab Presensi & Scan QR; Mobile → Presensi |
+| 11 scan QR di pin (waktu, ID, nama tercatat) | Client → tab Presensi & Scan QR |
+| 3 laporan kejadian berfoto (baru / ditangani / selesai), 1 panic yang sudah ditangani | Client → tab Laporan & Darurat; Mobile → Lapor |
+| 4 tugas khusus (aktif, dikonfirmasi, selesai) | Client → Tugas Khusus; Mobile → Tugas |
+| Chat (teks, foto, lokasi) + riwayat telepon/video, sebagian belum dibaca | Chat di web & mobile |
+| 2 event selesai (Tabligh Akbar, Seminar Nasional) dengan jejak untuk **Putar Ulang Rute**, rating ★5 dan ★4 → **2 sertifikat** | Client → Putar Ulang Rute; Mobile/Web personel → Profil |
+| **Pentas Seni**: tawar-menawar tarif berjalan (Rp300rb → 350rb → 325rb), giliran personel menjawab | Mobile → Tawaran; Web personel `/personel/` |
+| **Bazar UMKM**: rekrutmen terbuka, belum dilamar → coba "Apply" + tawarkan tarif | Mobile → Event Terdekat |
+| **Jalan Sehat**: lamaran personel menunggu jawaban client | Client → Kelola Event → Personel |
+| Notifikasi (sebagian belum dibaca) untuk personel dan client | Ikon lonceng |
+
+**Menggerakkan posisi personel secara live** (seperti HP yang berjalan di lokasi). Server harus sedang jalan:
+
+```
+npm run demo:live                       # security01 berpatroli antar pin, 1 titik tiap 1,5 detik
+npm run demo:live -- --interval=800 --step=8
+```
+
+Buka peta client (Kelola Event → Peta Operasi) atau Admin → Monitoring Live: penanda personel bergerak real-time dan jejaknya tersimpan untuk Putar Ulang Rute. Hentikan dengan Ctrl+C.
+
+**Mengisi ulang data demo ini tanpa menghapus data lain:** `npm run demo:personel`. Perintah ini juga membuat Festival Kuliner **berlangsung lagi** (mulai 1 jam lalu, selesai 8 jam lagi) — berguna bila event demo sudah lewat. Notifikasi akun security01 dan client demo ikut direset.
+
+
 ### Pengaturan `.env`
 | Kunci | Fungsi |
 |---|---|
@@ -98,6 +128,8 @@ Folder `mobile/web-preview` dan alias di `metro.config.js` hanya untuk pratinjau
 server.js                 # Express + Socket.IO
 db/schema.sql             # 24 tabel (+ migrasi idempoten: npm run db:init aman dijalankan di DB lama)
 scripts/init-db.js        # skema + seed (80 personel dummy)
+  demo-personnel.js       # data demo lengkap 1 personel  (npm run demo:personel)
+  demo-live.js            # simulasi live tracking via API  (npm run demo:live)
 src/
   routes/auth|meta|geo|events|operations|credits|portal|admin|chat|notifications.js
   negotiation.js          # logika tawar-menawar

@@ -9,7 +9,9 @@
     "db:init": "node scripts/init-db.js",
     "db:reset": "node scripts/init-db.js --reset",
     "db:seed": "node scripts/seed-roles.js",
-    "demo:tracks": "node scripts/demo-tracks.js"
+    "demo:tracks": "node scripts/demo-tracks.js",
+    "demo:personel": "node scripts/demo-personnel.js",
+    "demo:live": "node scripts/demo-live.js"
   },
   "keywords": [],
   "author": "",
