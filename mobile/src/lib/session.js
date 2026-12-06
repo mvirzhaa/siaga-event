@@ -23,7 +23,9 @@ export function SessionProvider({ children }) {
 
   const connectSocket = useCallback(() => {
     if (socketRef.current) socketRef.current.disconnect();
-    const s = io(getServer(), { auth: { token: getToken() }, transports: ['websocket'], reconnection: true });
+    const srv = new URL(getServer());
+    const basePath = srv.pathname.replace(/\/+$/, '');
+    const s = io(srv.origin, { path: `${basePath}/socket.io`, auth: { token: getToken() }, transports: ['websocket'], reconnection: true });
     socketRef.current = s;
     s.on('notification', (n) => { emit('notification', n); });
     s.on('dispatch:new', (d) => {

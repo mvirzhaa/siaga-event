@@ -3,6 +3,7 @@ const router = require('express').Router();
 const { query, tx } = require('../db');
 const { requireAuth, requireRole } = require('../auth');
 const { changeCredit } = require('../credits');
+const { normalizeCode, assertUsable, lockVoucher } = require('../vouchers');
 const { eventUpload, publicPath, removeFile } = require('../upload');
 const { emitToEvent, notify } = require('../realtime');
 const { ah, bad, notFound, forbidden, toInt, toNum, parseJSON, isHexColor, validGeometry } = require('../util');
@@ -14,6 +15,7 @@ router.use(requireAuth);
 const EVENT_SELECT = `
   SELECT e.*, t.name AS type_name, t.icon AS type_icon, s.label AS size_label,
          u.name AS client_name, u.organization AS client_org,
+         (SELECT v.code FROM vouchers v WHERE v.id=e.voucher_id) AS voucher_code,
          (SELECT COUNT(*)::int FROM map_features f WHERE f.event_id=e.id) AS feature_count,
          (SELECT COUNT(*)::int FROM hires h WHERE h.event_id=e.id AND h.status='accepted') AS personnel_count,
          (SELECT COUNT(*)::int FROM hires h WHERE h.event_id=e.id AND h.status='pending') AS pending_count,
@@ -88,6 +90,19 @@ router.get('/', ah(async (req, res) => {
   res.json(rows);
 }));
 
+// Cek voucher sebelum membuat event (tidak memakai kuota)
+router.post('/voucher/check', requireRole('client'), ah(async (req, res) => {
+  const code = normalizeCode(req.body.code);
+  if (!code) throw bad('Masukkan kode voucher');
+  const { rows } = await query('SELECT * FROM vouchers WHERE code=$1', [code]);
+  const sizes = await query('SELECT code, label FROM event_sizes');
+  const labels = Object.fromEntries(sizes.rows.map((s) => [s.code, s.label]));
+  assertUsable(rows[0], req.body.size_code, labels);
+  const v = rows[0];
+  res.json({ ok: true, code: v.code, note: v.note, size_code: v.size_code, size_label: v.size_code ? labels[v.size_code] : null,
+    expires_at: v.expires_at, remaining: v.max_uses - v.used_count });
+}));
+
 router.post('/', requireRole('client'), uploadFields, ah(async (req, res) => {
   try {
     const f = readEventFields(req.body);
@@ -97,17 +112,39 @@ router.post('/', requireRole('client'), uploadFields, ah(async (req, res) => {
     if (!type.rows.length) throw bad('Jenis event tidak valid');
     const cost = size.rows[0].token_cost;
     const cover = req.files && req.files.cover ? publicPath(req.files.cover[0]) : null;
+    const voucherCode = normalizeCode(req.body.voucher_code);
 
     const event = await tx(async (db) => {
+      // voucher dikunci & divalidasi di dalam transaksi yang sama dengan pembuatan event,
+      // sehingga kuota tidak bisa terpakai ganda dan ikut batal bila pembuatan event gagal
+      let voucher = null;
+      if (voucherCode) {
+        voucher = await lockVoucher(db, voucherCode);
+        const labels = { [size.rows[0].code]: size.rows[0].label };
+        if (voucher && voucher.size_code && voucher.size_code !== f.size_code) {
+          const other = await db.query('SELECT label FROM event_sizes WHERE code=$1', [voucher.size_code]);
+          if (other.rows[0]) labels[voucher.size_code] = other.rows[0].label;
+        }
+        assertUsable(voucher, f.size_code, labels);
+      }
       const { rows } = await db.query(
         `INSERT INTO events (client_id, name, description, start_at, end_at, lat, lng, address, type_id, size_code, token_cost, cover_photo,
-                             open_recruitment, recruitment_note, attendance_radius_m)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+                             open_recruitment, recruitment_note, attendance_radius_m, voucher_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
         [req.user.id, f.name, f.description, f.start_at, f.end_at, f.lat, f.lng, f.address, f.type_id, f.size_code, cost, cover,
-          f.open_recruitment, f.recruitment_note, f.attendance_radius_m]);
+          f.open_recruitment, f.recruitment_note, f.attendance_radius_m, voucher ? voucher.id : null]);
       const ev = rows[0];
-      // potong token — gagal jika saldo kurang (transaksi di-rollback)
-      await changeCredit(db, req.user.id, -cost, 'event', ev.id, `Pembuatan event "${ev.name}" (${size.rows[0].label})`);
+      if (voucher) {
+        // gratis: saldo tidak berubah, hanya dicatat di riwayat (amount 0)
+        await db.query('UPDATE vouchers SET used_count=used_count+1 WHERE id=$1', [voucher.id]);
+        await db.query(`INSERT INTO voucher_redemptions (voucher_id, user_id, event_id, tokens_saved) VALUES ($1,$2,$3,$4)`,
+          [voucher.id, req.user.id, ev.id, cost]);
+        await changeCredit(db, req.user.id, 0, 'voucher', ev.id,
+          `Event "${ev.name}" gratis dengan voucher ${voucher.code} (hemat ${cost} token)`);
+      } else {
+        // potong token — gagal jika saldo kurang (transaksi di-rollback)
+        await changeCredit(db, req.user.id, -cost, 'event', ev.id, `Pembuatan event "${ev.name}" (${size.rows[0].label})`);
+      }
       for (const d of (req.files && req.files.documents) || []) {
         await db.query(
           `INSERT INTO event_documents (event_id, file_path, original_name, mime_type, size_bytes) VALUES ($1,$2,$3,$4,$5)`,

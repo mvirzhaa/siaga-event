@@ -355,9 +355,22 @@ table.table { width: 100%; border-collapse: collapse; }
   .map-wrap { min-height: 60vh; }
 }
 @media (max-width: 640px) {
-  .g2, .g3, .g4 { grid-template-columns: 1fr; }
+  .g2, .g3, .g4 { grid-template-columns: minmax(0, 1fr); }
   .content { padding: 14px; }
   .kv { grid-template-columns: 1fr; }
+}
+/* ---- tata letak dua kolom (isi utama + panel samping) yang menumpuk di layar kecil ---- */
+.split { grid-template-columns: minmax(0, 1fr) var(--side, 340px); align-items: start; }
+.split > * { min-width: 0; }
+@media (max-width: 1000px) {
+  .split { grid-template-columns: minmax(0, 1fr) !important; }
+  .split > .card[style*="sticky"], .split > .summary { position: static !important; }
+}
+@media (max-width: 640px) {
+  .id-row { flex-wrap: wrap !important; }
+  .id-row > div:last-child { flex: 1 1 100% !important; min-width: 0; }
+  .dyn-row { grid-template-columns: minmax(0, 1fr) !important; }
+  .dyn-row > .icon-btn { justify-self: end; }
 }
 /* garis vektor peta menyala */
 .leaflet-overlay-pane path { filter: drop-shadow(0 0 4px rgba(0, 229, 255, .55)); }

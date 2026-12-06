@@ -34,6 +34,8 @@ npm start                     # http://localhost:3000
 | Client | client@siagaevent.id | client123 |
 | Personel | security01 … security20, kesehatan01…20, bodyguard01…20, kebersihan01…20 `@siagaevent.id` | personel123 |
 
+Voucher demo: `DEMO-GRATIS` (semua ukuran, 5× pakai) dan `DEMO-BESAR` (khusus ukuran Besar, 1× pakai) — coba di *Buat Event* sebagai client.
+
 Data demo: 3 event — *Konser Amal* (akan datang), *Festival Kuliner* (**sedang berlangsung**, `security01` on duty → cocok untuk mencoba mode on-duty di HP), *Tabligh Akbar* (selesai, sudah dirating + sertifikat).
 
 ### Pengaturan `.env`
@@ -56,12 +58,13 @@ Layanan eksternal lain: Nominatim (alamat), routing.openstreetmap.de (rute ikut 
 **Client**
 - Daftar/login, **Event Saya** (kartu), buat/edit event: nama, waktu, lokasi via **pin titik tengah peta** (alamat muncul otomatis), jenis (bisa ditambah), ukuran, foto, dokumen, buka lamaran, radius presensi.
 - **Kredit token**: kecil 20, sedang 50, besar 100 (diatur admin). Naik ukuran = bayar selisih. **Top up** paket/custom + bukti bayar.
+- **Kode voucher**: di form *Buat Event* isi kolom *Kode voucher* → event dibuat **gratis tanpa memotong token** (tercatat di mutasi token dengan nilai 0). Voucher bisa dibatasi ukuran event, kuota, dan masa berlaku.
 - **Peta operasi**: pin/pos (11 kategori), zona polygon yang terhubung ke pin, rute (ikut jalan / gambar manual / garis lurus) dengan warna & **animasi aliran** asal → tujuan, CCTV live (HLS/MJPEG/YouTube/iframe), **QR per pin** + cetak semua QR.
 - **Personel**: katalog 4 kategori, detail lengkap + **spider chart**, **hire dengan tawaran tarif harian & tawar-menawar**, lamaran dari personel, penempatan ke pos, **perintah menuju titik** dengan rute, **tugas khusus** (kawal VIP, jaga objek, dll).
 - **Putar ulang rute** (tab *⏯️ Putar Ulang Rute*): setiap pergerakan personel (tiap 5 m) disimpan dan bisa diputar seperti video — play/pause, geser timeline, mundur/maju 1 menit, kecepatan 1×–300×, jejak penuh / ekor 5–15 menit, kamera mengikuti personel, lewati jeda diam, penanda kejadian (scan QR, laporan, panic, perintah, presensi) pada timeline & peta, mode **LIVE**, dan unduh **CSV**. Pintasan: spasi = play/pause, ← → = mundur/maju.
 - **Laporan kejadian & panic** (alarm + sirene), **presensi harian**, **log scan QR**, jejak live tracking 3 jam, **chat + telepon/video call via internet**, **rating 1–5** → rating ≥ 4 otomatis menerbitkan **sertifikat** (halaman publik `/sertifikat/<nomor>` siap cetak/PDF).
 
-**Admin** — dashboard, **Monitoring Live** (semua personel on duty, status tracking, panic, laporan), CRUD personel dengan data wajib lengkap (pendidikan, foto, kesehatan, keahlian, sertifikat, pengalaman, bahasa, postur/berat, skor radar), verifikasi top up, client & saldo, semua event, pengaturan biaya/paket/jenis event.
+**Admin** — dashboard, **Monitoring Live** (semua personel on duty, status tracking, panic, laporan), CRUD personel dengan data wajib lengkap (pendidikan, foto, kesehatan, keahlian, sertifikat, pengalaman, bahasa, postur/berat, skor radar), verifikasi top up, **voucher event gratis** (generate 1–200 kode sekaligus atau kode kustom, kuota pakai, ukuran, kedaluwarsa, nonaktifkan, riwayat pemakaian, unduh CSV), client & saldo, semua event, pengaturan biaya/paket/jenis event.
 
 **Personel (web)** — tawaran & negosiasi, peta tugas, profil + sertifikat.
 
@@ -93,11 +96,12 @@ Folder `mobile/web-preview` dan alias di `metro.config.js` hanya untuk pratinjau
 
 ```
 server.js                 # Express + Socket.IO
-db/schema.sql             # 22 tabel
+db/schema.sql             # 24 tabel (+ migrasi idempoten: npm run db:init aman dijalankan di DB lama)
 scripts/init-db.js        # skema + seed (80 personel dummy)
 src/
   routes/auth|meta|geo|events|operations|credits|portal|admin|chat|notifications.js
   negotiation.js          # logika tawar-menawar
+  vouchers.js             # kode voucher: generate, validasi, pemakaian
   calls.js                # signaling WebRTC
   certificate.js          # halaman sertifikat
   realtime.js, credits.js, upload.js, auth.js, db.js

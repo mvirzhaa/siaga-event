@@ -43,9 +43,9 @@
       <div class="score-bar"><i style="width:${(scores || {})[a.key] || 0}%"></i></div></div>`).join('');
 
   PV.detailHtml = (p) => `
-    <div class="grid" style="grid-template-columns:minmax(0,1fr) 320px;gap:22px">
+    <div class="grid split" style="--side:320px;gap:22px">
       <div>
-        <div class="row" style="gap:16px;align-items:flex-start;flex-wrap:nowrap">
+        <div class="row id-row" style="gap:16px;align-items:flex-start;flex-wrap:nowrap">
           <img src="${esc(p.photo)}" style="width:110px;height:110px;border-radius:8px;object-fit:cover;background:#0a1828;border:1px solid var(--neon);box-shadow:var(--glow-lg)">
           <div>
             <span class="badge" style="background:${esc(p.category_color)};color:#fff">${esc(p.category_icon)} ${esc(p.category_name)}</span>

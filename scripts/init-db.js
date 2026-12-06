@@ -364,12 +364,21 @@ async function run() {
       { rating: 5, comment: 'Sigap dan komunikatif, pengamanan berjalan lancar.', cert: 'SE/2026/00001/DEMO01' });
     await hire(ev3.rows[0].id, personnelIds.security[4], 'accepted', null, { rating: 3, comment: 'Cukup baik.' });
 
+    // ---- Voucher demo (event gratis) ----
+    const adminRow = await db.query(`SELECT id FROM users WHERE role='admin' LIMIT 1`);
+    await db.query(
+      `INSERT INTO vouchers (code, note, size_code, max_uses, created_by) VALUES
+         ('DEMO-GRATIS', 'Voucher demo — semua ukuran, 5x pakai', NULL, 5, $1),
+         ('DEMO-BESAR', 'Voucher demo — khusus ukuran Besar, sekali pakai', 'besar', 1, $1)`, [adminRow.rows[0].id]);
+    console.log('✓ Voucher demo: DEMO-GRATIS (semua ukuran, 5x), DEMO-BESAR (ukuran besar, 1x)');
+
     await db.query('COMMIT');
     console.log('✓ Event demo + peta operasi dibuat');
     console.log('\nAkun login:');
     console.log('  Admin    : admin@siagaevent.id / admin123');
     console.log('  Client   : client@siagaevent.id / client123');
     console.log('  Personel : security01@siagaevent.id ... kebersihan20@siagaevent.id / personel123');
+    console.log('  Voucher  : DEMO-GRATIS, DEMO-BESAR (dipakai di form Buat Event)');
   } catch (e) {
     await db.query('ROLLBACK').catch(() => {});
     console.error('Gagal:', e.message);

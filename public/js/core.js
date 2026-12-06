@@ -104,7 +104,7 @@
     ],
     admin: [
       ['Utama', [['📊', 'Dashboard', '/admin/'], ['📡', 'Monitoring Live', '/admin/monitor.html'], ['🪪', 'Data Personel', '/admin/personel.html'], ['➕', 'Tambah Personel', '/admin/personel-form.html']]],
-      ['Transaksi', [['💳', 'Verifikasi Top Up', '/admin/topup.html'], ['🏢', 'Client', '/admin/client.html'], ['📅', 'Semua Event', '/admin/event.html']]],
+      ['Transaksi', [['💳', 'Verifikasi Top Up', '/admin/topup.html'], ['🎟️', 'Voucher Event', '/admin/voucher.html'], ['🏢', 'Client', '/admin/client.html'], ['📅', 'Semua Event', '/admin/event.html']]],
       ['Sistem', [['⚙️', 'Pengaturan', '/admin/pengaturan.html'], ['👤', 'Profil Akun', '/akun.html']]],
     ],
     personnel: [

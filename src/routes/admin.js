@@ -8,6 +8,7 @@ const { personnelUpload, publicPath, removeFile } = require('../upload');
 const { notify } = require('../realtime');
 const { SCORE_AXES } = require('./meta');
 const { ah, bad, notFound, toInt, parseJSON } = require('../util');
+const { normalizeCode, generateCode } = require('../vouchers');
 
 router.use(requireAuth, requireRole('admin'));
 
@@ -60,6 +61,7 @@ router.get('/monitor', ah(async (_req, res) => {
 router.get('/events', ah(async (_req, res) => {
   const { rows } = await query(
     `SELECT e.*, u.name AS client_name, u.organization AS client_org, s.label AS size_label, t.name AS type_name,
+            (SELECT v.code FROM vouchers v WHERE v.id=e.voucher_id) AS voucher_code,
             (SELECT COUNT(*)::int FROM hires h WHERE h.event_id=e.id AND h.status='accepted') AS personnel_count,
             (SELECT COUNT(*)::int FROM incident_reports r WHERE r.event_id=e.id) AS report_count
        FROM events e JOIN users u ON u.id=e.client_id LEFT JOIN event_sizes s ON s.code=e.size_code
@@ -369,6 +371,106 @@ router.put('/packages/:id', ah(async (req, res) => {
 router.delete('/packages/:id', ah(async (req, res) => {
   await query('DELETE FROM topup_packages WHERE id=$1', [toInt(req.params.id)]);
   res.json({ ok: true });
+}));
+
+// ---------------- Voucher event gratis ----------------
+const VOUCHER_SELECT = `
+  SELECT v.*, s.label AS size_label,
+         CASE WHEN NOT v.is_active THEN 'nonaktif'
+              WHEN v.used_count >= v.max_uses THEN 'habis'
+              WHEN v.expires_at IS NOT NULL AND v.expires_at < NOW() THEN 'kedaluwarsa'
+              WHEN v.valid_from IS NOT NULL AND v.valid_from > NOW() THEN 'belum berlaku'
+              ELSE 'aktif' END AS state
+    FROM vouchers v LEFT JOIN event_sizes s ON s.code=v.size_code`;
+
+router.get('/vouchers', ah(async (req, res) => {
+  const params = [];
+  const where = [];
+  if (req.query.batch) { params.push(req.query.batch); where.push(`v.batch=$${params.length}`); }
+  if (req.query.q) { params.push('%' + normalizeCode(req.query.q) + '%'); where.push(`(v.code LIKE $${params.length} OR UPPER(v.note) LIKE $${params.length})`); }
+  const { rows } = await query(`${VOUCHER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY v.created_at DESC, v.id DESC LIMIT 500`, params);
+  const state = req.query.state;
+  res.json(state ? rows.filter((r) => r.state === state) : rows);
+}));
+
+// Generate satu atau banyak kode sekaligus
+router.post('/vouchers', ah(async (req, res) => {
+  const qty = toInt(req.body.quantity, 1);
+  if (qty < 1 || qty > 200) throw bad('Jumlah kode harus 1–200');
+  const maxUses = toInt(req.body.max_uses, 1);
+  if (maxUses < 1 || maxUses > 10000) throw bad('Kuota pemakaian harus 1–10.000');
+  const sizeCode = req.body.size_code || null;
+  if (sizeCode) {
+    const s = await query('SELECT 1 FROM event_sizes WHERE code=$1', [sizeCode]);
+    if (!s.rows.length) throw bad('Ukuran event tidak valid');
+  }
+  const validFrom = req.body.valid_from ? new Date(req.body.valid_from) : null;
+  const expiresAt = req.body.expires_at ? new Date(req.body.expires_at) : null;
+  if ((validFrom && isNaN(validFrom)) || (expiresAt && isNaN(expiresAt))) throw bad('Tanggal tidak valid');
+  if (expiresAt && expiresAt < new Date()) throw bad('Tanggal kedaluwarsa sudah lewat');
+  if (validFrom && expiresAt && expiresAt <= validFrom) throw bad('Kedaluwarsa harus setelah tanggal mulai berlaku');
+  const note = (req.body.note || '').trim().slice(0, 200) || null;
+
+  // kode kustom hanya untuk satu voucher; selain itu diacak
+  let custom = null;
+  if (req.body.code) {
+    custom = normalizeCode(req.body.code);
+    if (qty !== 1) throw bad('Kode kustom hanya untuk satu voucher');
+    if (!/^[A-Z0-9][A-Z0-9_-]{3,38}[A-Z0-9]$/.test(custom)) throw bad('Kode kustom 5–40 karakter: huruf, angka, tanda - atau _');
+  }
+  const prefix = (req.body.prefix || 'SIAGA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'SIAGA';
+  const batch = `B${Date.now().toString(36).toUpperCase()}`;
+
+  const created = await tx(async (db) => {
+    const out = [];
+    for (let i = 0; i < qty; i++) {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const code = custom || generateCode(prefix);
+        const r = await db.query(
+          `INSERT INTO vouchers (code, note, size_code, max_uses, valid_from, expires_at, batch, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (code) DO NOTHING RETURNING *`,
+          [code, note, sizeCode, maxUses, validFrom, expiresAt, batch, req.user.id]);
+        if (r.rows.length) { out.push(r.rows[0]); break; }
+        if (custom) throw bad(`Kode "${custom}" sudah dipakai`);
+        if (attempt === 9) throw new Error('Gagal membuat kode unik, coba lagi');
+      }
+    }
+    return out;
+  });
+  res.status(201).json({ batch, count: created.length, codes: created.map((v) => v.code) });
+}));
+
+router.put('/vouchers/:id', ah(async (req, res) => {
+  const id = toInt(req.params.id);
+  const cur = (await query('SELECT * FROM vouchers WHERE id=$1', [id])).rows[0];
+  if (!cur) throw notFound('Voucher tidak ditemukan');
+  const maxUses = req.body.max_uses !== undefined ? toInt(req.body.max_uses, cur.max_uses) : cur.max_uses;
+  if (maxUses < Math.max(1, cur.used_count)) throw bad(`Kuota tidak boleh di bawah jumlah yang sudah terpakai (${cur.used_count})`);
+  const expiresAt = req.body.expires_at !== undefined ? (req.body.expires_at ? new Date(req.body.expires_at) : null) : cur.expires_at;
+  if (expiresAt && isNaN(expiresAt)) throw bad('Tanggal tidak valid');
+  const isActive = req.body.is_active !== undefined ? req.body.is_active === true || req.body.is_active === 'true' : cur.is_active;
+  const note = req.body.note !== undefined ? ((req.body.note || '').trim().slice(0, 200) || null) : cur.note;
+  await query('UPDATE vouchers SET max_uses=$1, expires_at=$2, is_active=$3, note=$4 WHERE id=$5', [maxUses, expiresAt, isActive, note, id]);
+  res.json({ ok: true });
+}));
+
+// Hapus hanya bila belum pernah dipakai (riwayat pemakaian harus tetap utuh)
+router.delete('/vouchers/:id', ah(async (req, res) => {
+  const id = toInt(req.params.id);
+  const cur = (await query('SELECT used_count FROM vouchers WHERE id=$1', [id])).rows[0];
+  if (!cur) throw notFound('Voucher tidak ditemukan');
+  if (cur.used_count > 0) throw bad('Voucher yang sudah dipakai tidak dapat dihapus — nonaktifkan saja');
+  await query('DELETE FROM vouchers WHERE id=$1', [id]);
+  res.json({ ok: true });
+}));
+
+router.get('/vouchers/:id/redemptions', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT r.id, r.redeemed_at, r.tokens_saved, u.name AS client_name, u.organization, u.email,
+            e.id AS event_id, e.name AS event_name
+       FROM voucher_redemptions r JOIN users u ON u.id=r.user_id LEFT JOIN events e ON e.id=r.event_id
+      WHERE r.voucher_id=$1 ORDER BY r.redeemed_at DESC`, [toInt(req.params.id)]);
+  res.json(rows);
 }));
 
 module.exports = router;

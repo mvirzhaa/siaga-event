@@ -415,3 +415,38 @@ CREATE TABLE IF NOT EXISTS checkpoint_scans (
 );
 CREATE INDEX IF NOT EXISTS idx_scans_event ON checkpoint_scans(event_id, scanned_at);
 CREATE INDEX IF NOT EXISTS idx_scans_feature ON checkpoint_scans(feature_id, scanned_at);
+
+-- ---------- Voucher event gratis (dibuat admin, dipakai client saat membuat event) ----------
+CREATE TABLE IF NOT EXISTS vouchers (
+  id          SERIAL PRIMARY KEY,
+  code        VARCHAR(40) NOT NULL UNIQUE,         -- selalu huruf besar
+  note        VARCHAR(200),                        -- mis. "Mitra BEM UIKA"
+  size_code   VARCHAR(20) REFERENCES event_sizes(code) ON DELETE SET NULL,   -- NULL = berlaku untuk semua ukuran
+  max_uses    INTEGER NOT NULL DEFAULT 1 CHECK (max_uses > 0),
+  used_count  INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
+  valid_from  TIMESTAMPTZ,
+  expires_at  TIMESTAMPTZ,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+  batch       VARCHAR(40),                         -- penanda satu kali generate
+  created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (used_count <= max_uses)
+);
+CREATE INDEX IF NOT EXISTS idx_vouchers_batch ON vouchers(batch);
+
+CREATE TABLE IF NOT EXISTS voucher_redemptions (
+  id          SERIAL PRIMARY KEY,
+  voucher_id  INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  event_id    INTEGER REFERENCES events(id) ON DELETE SET NULL,
+  tokens_saved INTEGER NOT NULL DEFAULT 0,
+  redeemed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_redemptions_voucher ON voucher_redemptions(voucher_id);
+CREATE INDEX IF NOT EXISTS idx_redemptions_user ON voucher_redemptions(user_id);
+
+-- Migrasi idempoten (aman dijalankan ulang di database yang sudah ada: npm run db:init)
+ALTER TABLE events ADD COLUMN IF NOT EXISTS voucher_id INTEGER REFERENCES vouchers(id) ON DELETE SET NULL;
+ALTER TABLE credit_transactions DROP CONSTRAINT IF EXISTS credit_transactions_type_check;
+ALTER TABLE credit_transactions ADD CONSTRAINT credit_transactions_type_check
+  CHECK (type IN ('topup','event','upgrade','refund','bonus','adjust','voucher'));

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voucher Event — SiagaEvent</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .code { white-space: nowrap; font-family: 'Courier New', monospace; font-weight: 700; letter-spacing: .06em; color: #fff; text-shadow: var(--glow); cursor: pointer; }
+    .codes-box { width: 100%; min-height: 220px; font-family: 'Courier New', monospace; font-size: .95rem; letter-spacing: .05em; }
+  </style>
+</head>
+<body>
+<div id="page" class="hidden">
+  <div class="page-head"><div><h1>Voucher Event Gratis</h1><p>Buat kode yang bisa dipakai client untuk membuat event tanpa memotong token.</p></div>
+    <button class="btn" id="gen">🎟️ Generate Voucher</button></div>
+
+  <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
+    <div class="cat-filter" id="st"><button class="active" data-s="">Semua</button><button data-s="aktif">Aktif</button><button data-s="habis">Habis</button><button data-s="kedaluwarsa">Kedaluwarsa</button><button data-s="nonaktif">Nonaktif</button></div>
+    <input id="q" placeholder="🔍 Cari kode / catatan" style="max-width:260px">
+  </div>
+
+  <div class="card" style="padding:0"><div class="table-wrap"><table class="table">
+    <thead><tr><th>Kode</th><th>Catatan</th><th>Berlaku untuk</th><th>Terpakai</th><th>Masa berlaku</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/core.js"></script>
+<script>
+(async () => {
+  const { $, $$, api, esc, fmt, toast, modal, confirmDialog } = SE;
+  await SE.initLayout({ roles: ['admin'], title: 'Voucher Event' });
+  const meta = await api('/meta');
+  const sizeOpts = meta.event_sizes.map((s) => `<option value="${s.code}">${esc(s.label)} (${s.token_cost} token)</option>`).join('');
+  let state = '', timer = null;
+  const ST = { aktif: 'green', habis: 'amber', kedaluwarsa: 'red', nonaktif: 'dark', 'belum berlaku': 'blue' };
+
+  const copy = async (text, msg = 'Disalin') => {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast(msg, 'ok');
+  };
+
+  $$('#st button').forEach((b) => b.onclick = () => { state = b.dataset.s; $$('#st button').forEach((x) => x.classList.toggle('active', x === b)); load(); });
+  $('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
+
+  async function load() {
+    const rows = await api('/admin/vouchers?state=' + encodeURIComponent(state) + '&q=' + encodeURIComponent($('#q').value.trim()));
+    $('#rows').innerHTML = rows.map((v) => `<tr>
+      <td><span class="code" data-copy="${esc(v.code)}" title="Klik untuk menyalin">${esc(v.code)}</span></td>
+      <td>${esc(v.note || '-')}</td>
+      <td>${v.size_label ? esc(v.size_label) : '<span class="muted">Semua ukuran</span>'}</td>
+      <td><b>${v.used_count}</b> / ${v.max_uses}</td>
+      <td><small>${v.valid_from ? 'Mulai ' + fmt.dt(v.valid_from) + '<br>' : ''}${v.expires_at ? 'Sampai ' + fmt.dt(v.expires_at) : '<span class="muted">Tanpa batas</span>'}</small></td>
+      <td><span class="badge ${ST[v.state]}">${v.state}</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn xs ghost" data-a="log:${v.id}">Riwayat</button>
+        <button class="btn xs ${v.is_active ? 'amber' : 'green'}" data-a="toggle:${v.id}:${v.is_active}">${v.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>
+        ${v.used_count === 0 ? `<button class="btn xs red" data-a="del:${v.id}">Hapus</button>` : ''}
+      </td></tr>`).join('') || '<tr><td colspan="7" class="empty">Belum ada voucher</td></tr>';
+    $$('[data-copy]').forEach((el) => el.onclick = () => copy(el.dataset.copy, 'Kode disalin'));
+    $$('[data-a]').forEach((b) => b.onclick = async () => {
+      const [act, id, cur] = b.dataset.a.split(':');
+      if (act === 'toggle') { await api('/admin/vouchers/' + id, { method: 'PUT', body: { is_active: cur !== 'true' } }); load(); }
+      else if (act === 'del') {
+        if (!(await confirmDialog('Hapus voucher ini?'))) return;
+        await api('/admin/vouchers/' + id, { method: 'DELETE' }); toast('Voucher dihapus', 'ok'); load();
+      } else if (act === 'log') {
+        const r = await api(`/admin/vouchers/${id}/redemptions`);
+        modal({ title: 'Riwayat pemakaian', body: r.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Waktu</th><th>Client</th><th>Event</th><th>Hemat</th></tr></thead><tbody>${
+          r.map((x) => `<tr><td>${fmt.dt(x.redeemed_at)}</td><td><b>${esc(x.client_name)}</b><br><small class="muted">${esc(x.organization || x.email)}</small></td>
+          <td>${esc(x.event_name || '(event dihapus)')}</td><td>${x.tokens_saved} token</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Belum pernah dipakai.</p>',
+          foot: [{ label: 'Tutup', cls: 'ghost' }] });
+      }
+    });
+  }
+
+  function showCodes(res) {
+    const text = res.codes.join('\n');
+    modal({ title: `${res.count} voucher dibuat`, size: 'lg',
+      body: `<p class="muted" style="margin-top:0">Salin dan bagikan ke client. Kode juga tetap bisa dilihat di daftar voucher.</p>
+             <textarea class="codes-box" readonly>${esc(text)}</textarea>`,
+      foot: [{ label: '⬇ Unduh CSV', cls: 'ghost', onClick: async () => {
+        const blob = new Blob(['kode\n' + text + '\n'], { type: 'text/csv' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `voucher-${res.batch}.csv`; a.click();
+        return false;
+      } }, { label: '📋 Salin semua', cls: '', onClick: async () => { await copy(text, 'Semua kode disalin'); return false; } },
+      { label: 'Tutup', cls: 'ghost' }] });
+    $('.codes-box').select();
+  }
+
+  $('#gen').onclick = () => modal({ title: 'Generate Voucher', size: 'lg',
+    body: `<div class="grid g2">
+      <div class="field"><label class="req">Jumlah kode</label><input id="vQty" type="number" min="1" max="200" value="1"><div class="hint">Maksimal 200 kode sekali generate.</div></div>
+      <div class="field"><label class="req">Kuota pakai per kode</label><input id="vUses" type="number" min="1" value="1"><div class="hint">1 = sekali pakai (1 event gratis).</div></div>
+      <div class="field"><label>Berlaku untuk ukuran</label><select id="vSize"><option value="">Semua ukuran</option>${sizeOpts}</select></div>
+      <div class="field"><label>Kedaluwarsa</label><input id="vExp" type="datetime-local"><div class="hint">Kosongkan bila tanpa batas waktu.</div></div>
+      <div class="field"><label>Awalan kode</label><input id="vPrefix" value="SIAGA" maxlength="10"><div class="hint">Hasil: SIAGA-K7QM-4XHD</div></div>
+      <div class="field"><label>Kode kustom (opsional)</label><input id="vCode" maxlength="40" placeholder="mis. WELCOME2026"><div class="hint">Hanya bila jumlah kode = 1.</div></div>
+    </div>
+    <div class="field"><label>Catatan</label><input id="vNote" maxlength="200" placeholder="mis. Mitra BEM UIKA / promo Desember"></div>`,
+    foot: [{ label: 'Batal', cls: 'ghost' }, { label: 'Generate', onClick: async ({ el }) => {
+      const v = (id) => $('#' + id, el).value;
+      const res = await api('/admin/vouchers', { body: {
+        quantity: +v('vQty'), max_uses: +v('vUses'), size_code: v('vSize') || null,
+        expires_at: v('vExp') ? new Date(v('vExp')).toISOString() : null,
+        prefix: v('vPrefix'), code: v('vCode'), note: v('vNote') } });
+      load(); setTimeout(() => showCodes(res), 50);
+    } }] });
+
+  load();
+})();
+</script>
+</body>
+</html>

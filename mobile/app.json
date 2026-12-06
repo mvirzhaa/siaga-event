@@ -75,7 +75,7 @@
       "expo-dev-client"
     ],
     "extra": {
-      "defaultServerUrl": "http://192.168.1.10:3000"
+      "defaultServerUrl": "https://s.uika-bogor.ac.id/siaga-event"
     }
   }
 }

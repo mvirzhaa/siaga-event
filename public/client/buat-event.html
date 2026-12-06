@@ -19,11 +19,11 @@
 <body>
 <div id="page" class="hidden">
   <div class="page-head">
-    <div><h1 id="pageTitle">Buat Event Baru</h1><p>Lengkapi data event. Token akan terpotong sesuai ukuran event.</p></div>
+    <div><h1 id="pageTitle">Buat Event Baru</h1><p>Lengkapi data event. Token akan terpotong sesuai ukuran event, kecuali Anda memakai kode voucher.</p></div>
     <a class="btn ghost" href="/client/">← Kembali</a>
   </div>
 
-  <form id="form" class="grid" style="grid-template-columns:minmax(0,1fr) 320px;align-items:start">
+  <form id="form" class="grid split" style="--side:320px">
     <div class="stack">
       <div class="card">
         <h2>1. Informasi Event</h2>
@@ -105,6 +105,14 @@
         <dt id="sCostLabel">Biaya ukuran</dt><dd id="sCost">-</dd>
         <dt>Sisa setelah</dt><dd id="sAfter">-</dd>
       </div>
+      <div id="vBox" class="field" style="margin-bottom:12px">
+        <label>🎟️ Kode voucher</label>
+        <div class="row" style="flex-wrap:nowrap;gap:6px">
+          <input id="vCode" placeholder="SIAGA-XXXX-XXXX" autocomplete="off" style="text-transform:uppercase;letter-spacing:.05em">
+          <button type="button" class="btn ghost sm" id="vApply">Pakai</button>
+        </div>
+        <div id="vMsg" class="hint"></div>
+      </div>
       <div id="sWarn" class="hidden badge red" style="display:block;padding:10px;border-radius:8px;font-size:.84rem;margin-bottom:12px">
         Saldo tidak cukup. <a href="/client/kredit.html">Top up token →</a></div>
       <button class="btn amber block" type="submit" id="submitBtn">✔ Buat Event</button>
@@ -121,6 +129,7 @@
 const { $, $$, api, esc, fmt, toast, modal, qs } = SE;
 const editId = qs('id');
 let meta, balance = 0, editing = null, map, docs = [];
+let voucher = null;   // voucher valid yang sedang dipakai: { code, size_code, size_label, note }
 
 function renderSizes() {
   const cur = $('input[name=size_code]:checked')?.value || (editing ? editing.size_code : 'kecil');
@@ -133,7 +142,7 @@ function renderSizes() {
     </label>`).join('');
   $$('input[name=size_code]').forEach((r) => r.onchange = () => {
     $$('.size-opt').forEach((x) => x.classList.toggle('sel', x.querySelector('input').checked));
-    summary();
+    if ($('#vCode').value.trim()) applyVoucher(true); else summary();
   });
   summary();
 }
@@ -143,12 +152,31 @@ function summary() {
   const size = meta.event_sizes.find((s) => s.code === code);
   let cost = size ? size.token_cost : 0;
   if (editing) { cost = Math.max(0, cost - editing.token_cost); $('#sCostLabel').textContent = 'Selisih upgrade'; }
+  const free = !editing && voucher && (!voucher.size_code || voucher.size_code === code);
   $('#sBal').textContent = fmt.num(balance) + ' token';
-  $('#sCost').textContent = '− ' + fmt.num(cost) + ' token';
+  $('#sCost').innerHTML = free ? `<s class="muted">${fmt.num(cost)}</s> <b style="color:var(--green)">GRATIS</b>` : '− ' + fmt.num(cost) + ' token';
+  if (free) cost = 0;
   $('#sAfter').textContent = fmt.num(balance - cost) + ' token';
   const short = balance < cost;
   $('#sWarn').classList.toggle('hidden', !short);
   $('#submitBtn').disabled = short;
+}
+
+async function applyVoucher(silent) {
+  const code = $('#vCode').value.trim().toUpperCase();
+  const msg = $('#vMsg');
+  voucher = null;
+  if (!code) { msg.textContent = ''; summary(); return; }
+  try {
+    const r = await api('/events/voucher/check', { body: { code, size_code: $('input[name=size_code]:checked')?.value } });
+    voucher = r;
+    msg.style.color = 'var(--green)';
+    msg.textContent = `✔ Voucher valid${r.note ? ' — ' + r.note : ''}${r.size_label ? ` (khusus ukuran ${r.size_label})` : ''}`;
+  } catch (err) {
+    msg.style.color = '#ff8199';
+    msg.textContent = '✖ ' + err.message;
+  }
+  summary();
 }
 
 function renderTypes(selected) {
@@ -239,8 +267,16 @@ function renderExistingDocs() {
     const e = new Date(s); e.setHours(17);
     $('#form').start_at.value = fmt.local(s); $('#form').end_at.value = fmt.local(e);
   }
+  if (editing) $('#vBox').classList.add('hidden');
+  else {
+    $('#vApply').onclick = () => applyVoucher();
+    $('#vCode').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); applyVoucher(); } };
+    const pre = qs('voucher');
+    if (pre) $('#vCode').value = pre;
+  }
   renderTypes(editing && editing.type_id);
   renderSizes();
+  if (!editing && $('#vCode').value) applyVoucher();
   initPicker(center, zoom);
   $('#address').oninput = () => { addrTouched = true; };
 
@@ -271,12 +307,13 @@ function renderExistingDocs() {
     fd.append('end_at', new Date(f.end_at.value).toISOString());
     fd.append('size_code', $('input[name=size_code]:checked').value);
     fd.append('lat', c.lat); fd.append('lng', c.lng);
+    if (!editing && voucher) fd.append('voucher_code', voucher.code);
     if ($('#coverInput').files[0]) fd.append('cover', $('#coverInput').files[0]);
     docs.forEach((d) => fd.append('documents', d));
     $('#submitBtn').disabled = true;
     try {
       const ev = await api(editing ? '/events/' + editing.id : '/events', { method: editing ? 'PUT' : 'POST', form: fd });
-      toast(editing ? 'Event diperbarui' : 'Event berhasil dibuat! Token terpotong.', 'ok');
+      toast(editing ? 'Event diperbarui' : (voucher ? 'Event berhasil dibuat gratis dengan voucher!' : 'Event berhasil dibuat! Token terpotong.'), 'ok');
       setTimeout(() => location.href = SE.url('/client/event.html?id=' + ev.id), 600);
     } catch (err) {
       toast(err.message, 'err');
